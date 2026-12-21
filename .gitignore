@@ -1,0 +1,15 @@
+.sdk/
+.versions
+**/bin/
+**/obj/
+*.zip
+*.gguf
+*.db*
+*.user
+.vs/
+.local/
+dist/
+artifacts/
+*.log
+*.key
+*.part
