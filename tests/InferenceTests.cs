@@ -46,8 +46,8 @@ partial class Program
     sealed class FakeModel : IInference
     {
         public List<string> Read { get; } = [];
-        public Task<int> CountTokens(List<Turn> turns, CancellationToken ct) => Task.FromResult(turns.Sum(t => t.content.Length));
-        public Task<TurnState> Stream(List<Turn> turns, string? image, Action<string> receive, CancellationToken ct, int limit = 2048)
+        public Task<int> CountTokens(List<Turn> turns, CancellationToken ct, bool deep = false) => Task.FromResult(turns.Sum(t => t.content.Length));
+        public Task<TurnState> Stream(List<Turn> turns, IReadOnlyList<string>? images, Action<string> receive, CancellationToken ct, int limit = 2048, bool deep = false)
         {
             ct.ThrowIfCancellationRequested();
             var input = turns.Last().content;

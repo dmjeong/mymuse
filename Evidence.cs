@@ -10,6 +10,20 @@ public sealed class Evidence
     readonly string[] paths;
     Evidence(string[] paths) => this.paths = paths.ToArray();
 
+    internal static Evidence Combine(Evidence? documents, SourceSelection? code, IReadOnlyList<ScreenImage> images)
+    {
+        var locations = new List<string>();
+        if (documents != null) locations.AddRange(documents.paths);
+        if (code != null) locations.AddRange(code.Files.Select(f => f.Path));
+        locations.AddRange(images.Select(image => "첨부 시점의 이미지 · " + image.Name));
+        var merged = new Evidence(locations.ToArray());
+        if (documents != null)
+            foreach (var item in documents.fingerprints) merged.fingerprints[item.Key] = item.Value;
+        if (code != null)
+            foreach (var file in code.Files) merged.fingerprints[file.Path] = file.Digest;
+        return merged;
+    }
+
     static byte[] Digest(string path, CancellationToken ct)
     {
         using var input = File.OpenRead(path);
@@ -32,7 +46,7 @@ public sealed class Evidence
         {
             ct.ThrowIfCancellationRequested();
             if (!File.Exists(path) || !Digest(path, ct).SequenceEqual(hash))
-                throw new IOException("첨부 문서가 변경되었거나 삭제되었습니다. 다시 검색하세요.");
+                throw new IOException("파일이 변경되었거나 삭제되었습니다. 코드 목록에서 새로 고침하거나 문서를 다시 첨부하세요.");
         }
     }
 
@@ -92,7 +106,7 @@ public sealed class Evidence
         throw new IOException("문맥에 전체 내용을 담을 수 없습니다. 문서를 나누거나 문맥 길이를 늘리세요.");
     }
 
-    static (HashSet<int> ids, bool invalid) Parse(string answer, int first, int last)
+    internal static (HashSet<int> ids, bool invalid) Parse(string answer, int first, int last)
     {
         HashSet<int> ids = [];
         bool invalid = false;
@@ -102,7 +116,9 @@ public sealed class Evidence
             var marker = Conversation.Fence.Match(line);
             if (open != null) { if (Conversation.Closes(marker, open)) open = null; continue; }
             if (marker.Success) { open = marker.Groups["fence"].Value; continue; }
-            foreach (Match group in Regex.Matches(line, @"\[\s*([+-]?\d+(?:\s*[,，]\s*[+-]?\d+)*)\s*\]"))
+            // Array indices in inline code are not source references.
+            var prose = Regex.Replace(line, @"\x60+[^\x60]*\x60+", "");
+            foreach (Match group in Regex.Matches(prose, @"(?<![A-Za-z0-9_])\[\s*([+-]?\d+(?:\s*[,，]\s*[+-]?\d+)*)\s*\]"))
                 foreach (var token in group.Groups[1].Value.Split(',', '，'))
                 {
                     if (int.TryParse(token, out int id) && id >= first && id <= last) ids.Add(id);
@@ -112,7 +128,7 @@ public sealed class Evidence
         return (ids, invalid);
     }
 
-    public Turn Validate(string answer, TurnState state)
+    public Turn Validate(string answer, TurnState state, string scope = "document", string? coverage = null)
     {
         var parsed = Parse(answer, 1, Sources.Count);
         Cited.Clear();
@@ -121,6 +137,6 @@ public sealed class Evidence
         var note = Cited.Count == 0 ? "일치하는 인용 번호가 없습니다." :
             "원문 위치 · 번호만 확인됨\n" + string.Join("\n", Cited.Order().Select(i => $"[{i}] {Sources[i - 1].FileName}   {Sources[i - 1].Location}"));
         if (parsed.invalid) note = "범위를 벗어난 인용이 있습니다. 원문을 확인하세요.\n" + note;
-        return new("assistant", answer, state, "document", note);
+        return new("assistant", answer, state, scope, coverage == null ? note : coverage + "\n" + note);
     }
 }

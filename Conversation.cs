@@ -3,8 +3,8 @@ namespace MyMuse;
 
 public interface IInference
 {
-    Task<int> CountTokens(List<Turn> turns, CancellationToken ct);
-    Task<TurnState> Stream(List<Turn> turns, string? image, Action<string> receive, CancellationToken ct, int limit = 2048);
+    Task<int> CountTokens(List<Turn> turns, CancellationToken ct, bool deep = false);
+    Task<TurnState> Stream(List<Turn> turns, IReadOnlyList<string>? images, Action<string> receive, CancellationToken ct, int limit = 2048, bool deep = false);
 }
 
 public static class Conversation
@@ -98,6 +98,7 @@ public static class Conversation
             else if (Closes(match, open)) { draft ??= code.ToString(); open = null; }
             else code.Append(line).Append('\n');
         }
+        if (answer.Scope == "analysis" && draft == null) return null;
         var value = draft ?? answer.content;
         return open == null && !string.IsNullOrWhiteSpace(value) ? value : null;
     }

@@ -1,4 +1,4 @@
-<Window x:Class="MyMuse.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="MyMuse" Width="1120" Height="770" MinHeight="640" MinWidth="940" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Malgun Gothic" FontSize="14" Background="#FCFCFA" Foreground="#202522">
+<Window x:Class="MyMuse.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="MyMuse" AllowDrop="True" PreviewDragOver="DragFiles" PreviewDrop="DropFiles" PreviewKeyDown="PasteImage" Width="1120" Height="770" MinHeight="640" MinWidth="940" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Malgun Gothic" FontSize="14" Background="#FCFCFA" Foreground="#202522">
 <Window.Resources>
  <Style TargetType="Button">
   <Setter Property="Cursor" Value="Hand"/><Setter Property="Background" Value="#ECEFEA"/><Setter Property="Foreground" Value="#273932"/><Setter Property="Padding" Value="13,9"/><Setter Property="Margin" Value="3"/>
@@ -36,24 +36,55 @@
    <StackPanel VerticalAlignment="Center"><TextBlock Text="Muse Glimmer 1.5   /   30B" FontWeight="SemiBold" FontSize="16"/><TextBlock Name="Status" Foreground="#386C5A" Text="오프라인 · 모델 대기 중" TextTrimming="CharacterEllipsis" MaxWidth="510" HorizontalAlignment="Left"/></StackPanel>
   </DockPanel>
   <StackPanel DockPanel.Dock="Bottom">
-   <TextBlock Name="Files" TextTrimming="CharacterEllipsis" Margin="4,6" Foreground="#365E51"/>
+   <Border x:Name="Attachments" Visibility="Collapsed" CornerRadius="12" BorderBrush="#D6E2DA" BorderThickness="1" Background="#F2F6F2" Padding="10,6" Margin="0,0,0,8">
+    <StackPanel>
+     <DockPanel>
+      <Button DockPanel.Dock="Right" x:Name="ViewSources" Content="분석 근거" Click="OpenEvidence" Style="{StaticResource Primary}" Visibility="Collapsed" Padding="9,4"/>
+      <Button DockPanel.Dock="Right" Content="분석 질문 넣기" Padding="9,4" Click="SuggestAnalysis" Background="#DDECE3"/>
+      <TextBlock Name="Files" TextTrimming="CharacterEllipsis" Margin="4,0" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Foreground="#265948"/>
+     </DockPanel>
+     <WrapPanel Name="AttachmentList"/>
+     <WrapPanel Name="AnalysisModes">
+      <CheckBox Name="HighEffort" Margin="6,5,14,2" Content="정밀 분석" ToolTip="추론 강도를 높이고 답변 길이를 늘립니다. 시간이 더 걸릴 수 있습니다."/>
+      <CheckBox Name="ReviewAll" Margin="6,5,14,2" Content="전체 코드 검토" ToolTip="불러온 소스 전체를 나누어 검토합니다. 큰 프로젝트는 시간이 오래 걸릴 수 있습니다."/>
+      <TextBlock x:Name="ImageMode" Margin="6,4,0,2" FontSize="12" Foreground="#815124"/>
+     </WrapPanel>
+    </StackPanel>
+   </Border>
    <Border Background="White" CornerRadius="16" Padding="12" BorderBrush="#D4DCD6" BorderThickness="1">
     <StackPanel>
      <TextBox x:Name="Input" AcceptsReturn="True" TextWrapping="Wrap" BorderThickness="0" MaxHeight="115" MinHeight="52" FontSize="16" Padding="6" VerticalScrollBarVisibility="Auto" PreviewKeyDown="Key" AutomationProperties.Name="질문"/>
      <DockPanel>
       <Button DockPanel.Dock="Right" x:Name="Send" Content="전송 ↑" Style="{StaticResource Primary}" Click="SendClick"/>
-      <StackPanel Orientation="Horizontal" x:Name="Tools"><Button Content="문서 ＋" Click="Docs"/><Button Content="이미지" Click="Picture"/><Button Content="비우기" ToolTip="첨부와 검색 원문을 해제합니다. 기존 답변은 대화에 남으며 다음 질문에 사용하지 않습니다." Click="Clear"/><Button Content="다시 생성" Click="Retry"/><Button Content="작업" Click="Actions"/></StackPanel>
+      <WrapPanel x:Name="Tools">
+       <WrapPanel.Resources><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Padding" Value="10,8"/></Style></WrapPanel.Resources>
+       <Button Content="코드 ＋" Click="PickCode" ToolTip="소스 파일 여러 개 첨부"/>
+       <Button Content="폴더" Click="PickFolder" ToolTip="프로젝트 하위 폴더까지 읽고 코드 탐색"/>
+       <Button Content="이미지" Click="Picture" ToolTip="최대 4장 · 이미지 붙여넣기 Ctrl+V"/>
+       <Button Content="문서" Click="Docs"/>
+       <Button Content="비우기" ToolTip="모든 첨부와 분석 원문 해제" Click="Clear"/>
+       <Button Content="다시 생성" Click="Retry"/><Button Content="작업" Click="Actions"/>
+      </WrapPanel>
      </DockPanel>
     </StackPanel>
    </Border>
-   <TextBlock HorizontalAlignment="Center" Text="Enter 전송     Shift + Enter 줄바꿈     •     이 PC에서만 처리합니다" FontSize="12" Foreground="#66746E" Margin="0,10,0,0"/>
+   <TextBlock HorizontalAlignment="Center" Text="파일 끌어놓기    ·    Ctrl + V 이미지 붙여넣기    ·    Shift + Enter 줄바꿈    ·    로컬 처리" FontSize="12" Foreground="#66746E" Margin="0,10,0,0"/>
   </StackPanel>
   <Grid>
    <ScrollViewer Name="Scroll" VerticalScrollBarVisibility="Auto"><StackPanel Name="Log" Margin="0,10,10,12"/></ScrollViewer>
    <StackPanel Name="Welcome" HorizontalAlignment="Center" VerticalAlignment="Center">
-    <TextBlock Text="무엇을 도와드릴까요?" FontWeight="Bold" FontSize="30" HorizontalAlignment="Center"/>
+    <TextBlock Name="WelcomeTitle" Text="무엇을 분석할까요?" FontWeight="Bold" FontSize="30" HorizontalAlignment="Center"/>
     <TextBlock x:Name="Hint" Text="모델 및 설정에서 로컬 파일을 준비하세요." Foreground="#67746D" Margin="0,12,0,24" HorizontalAlignment="Center"/>
-    <UniformGrid Columns="3" Name="Starters"><Button Content="문서 요약" Click="Prompt" Padding="21,16"/><Button Content="코드 검토" Click="Prompt"/><Button Content="글 다듬기" Click="Prompt"/></UniformGrid>
+    <UniformGrid Columns="3" Name="Starters">
+     <Button Content="프로젝트 열기" Click="PickFolder" Padding="18,16"/>
+     <Button Content="화면 분석" Click="Picture"/>
+     <Button Content="문서 요약" Click="Prompt"/>
+    </UniformGrid>
+    <UniformGrid Columns="3" Name="AnalysisStarters" Visibility="Collapsed">
+     <Button Content="문제 원인 찾기" Click="SuggestAnalysis" Padding="16,15"/>
+     <Button Name="Explain" Content="동작 설명" Click="AnalyzeStarter"/>
+     <Button Name="Compare" Content="수정안 제시" Click="AnalyzeStarter"/>
+    </UniformGrid>
    </StackPanel>
   </Grid>
  </DockPanel>

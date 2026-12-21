@@ -7,8 +7,8 @@ partial class Program
     sealed class StreamModel(string finish) : IInference
     {
         public List<Turn> Request { get; private set; } = [];
-        public Task<int> CountTokens(List<Turn> turns, CancellationToken ct) => Task.FromResult(100);
-        public Task<TurnState> Stream(List<Turn> turns, string? image, Action<string> receive, CancellationToken ct, int limit = 2048)
+        public Task<int> CountTokens(List<Turn> turns, CancellationToken ct, bool deep = false) => Task.FromResult(100);
+        public Task<TurnState> Stream(List<Turn> turns, IReadOnlyList<string>? images, Action<string> receive, CancellationToken ct, int limit = 2048, bool deep = false)
         {
             Request = turns;
             string sse = "data: {\"choices\":[{\"delta\":{\"content\":\"sample\"},\"finish_reason\":\"" + finish + "\"}]}\ndata: [DONE]\n";

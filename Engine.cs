@@ -15,7 +15,7 @@ public sealed class Engine : IInference, IDisposable
     HttpClient? api;
     string? file;
     public bool Ready => api != null && child is { HasExited: false };
-    public async Task Start(string exe, string model, Options o, CancellationToken ct)
+    public async Task Start(string exe, string model, Options o, CancellationToken ct, string? projector = null)
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -30,7 +30,7 @@ public sealed class Engine : IInference, IDisposable
         if (o.Cpu) { psi.ArgumentList.Add("-ngl"); psi.ArgumentList.Add("0"); }
         if (o.Vision)
         {
-            foreach (string a in new[] { "--mmproj", Path.Combine(o.Folder, Assets.Vision), "--image-max-tokens", "1024", "--no-mmproj-offload" }) psi.ArgumentList.Add(a);
+            foreach (string a in new[] { "--mmproj", projector ?? Path.Combine(o.Folder, Assets.Vision), "--image-max-tokens", "1024", "--no-mmproj-offload" }) psi.ArgumentList.Add(a);
         }
         else psi.ArgumentList.Add("--no-mmproj");
         job = CreateJobObject(0, null);
@@ -66,14 +66,27 @@ public sealed class Engine : IInference, IDisposable
         catch { client.Dispose(); throw; }
     }
     public double Speed { get; private set; }
-    static readonly object TemplateOptions = new { reasoning_effort = "low" };
+    static object TemplateOptions(bool deep) => new { reasoning_effort = deep ? "high" : "low" };
     static List<object> Messages(IEnumerable<Turn> turns) => turns.Select(t => (object)new { t.role, t.content }).ToList();
 
-    public async Task<int> CountTokens(List<Turn> turns, CancellationToken ct)
+    internal static List<object> FormatMessages(List<Turn> turns, IReadOnlyList<string>? images)
+    {
+        var messages = Messages(turns);
+        if (images is not { Count: > 0 }) return messages;
+        if (images.Count > ScreenImage.MaxCount || images.Any(s => !s.StartsWith("data:image/png;base64,", StringComparison.Ordinal)))
+            throw new IOException("로컬에서 준비한 PNG 이미지를 최대 4장까지 보낼 수 있습니다.");
+        var parts = new List<object>();
+        foreach (var url in images) parts.Add(new { type = "image_url", image_url = new { url } });
+        parts.Add(new { type = "text", text = turns[^1].content });
+        messages[^1] = new { role = "user", content = parts };
+        return messages;
+    }
+
+    public async Task<int> CountTokens(List<Turn> turns, CancellationToken ct, bool deep = false)
     {
         var client = api ?? throw new IOException("엔진 연결이 끊어졌습니다.");
         using var template = await client.PostAsJsonAsync("apply-template",
-            new { messages = Messages(turns), chat_template_kwargs = TemplateOptions, add_generation_prompt = true }, ct);
+            new { messages = Messages(turns), chat_template_kwargs = TemplateOptions(deep), add_generation_prompt = true }, ct);
         template.EnsureSuccessStatusCode();
         var rendered = await template.Content.ReadFromJsonAsync<JsonElement>(ct);
         using var tokens = await client.PostAsJsonAsync("tokenize",
@@ -81,14 +94,13 @@ public sealed class Engine : IInference, IDisposable
         tokens.EnsureSuccessStatusCode();
         return (await tokens.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("tokens").GetArrayLength();
     }
-    public async Task<TurnState> Stream(List<Turn> turns, string? image, Action<string> receive, CancellationToken ct, int limit = 2048)
+    public async Task<TurnState> Stream(List<Turn> turns, IReadOnlyList<string>? images, Action<string> receive, CancellationToken ct, int limit = 2048, bool deep = false)
     {
         Speed = 0;
-        var messages = Messages(turns);
-        if (image != null) messages[^1] = new { role = "user", content = new object[] { new { type = "text", text = turns[^1].content }, new { type = "image_url", image_url = new { url = image } } } };
+        var messages = FormatMessages(turns, images);
         using var request = new HttpRequestMessage(HttpMethod.Post, "v1/chat/completions")
         {
-            Content = JsonContent.Create(new { model = "glimmer", messages, stream = true, max_tokens = limit, temperature = 1.0, top_p = .95, top_k = 64, chat_template_kwargs = TemplateOptions })
+            Content = JsonContent.Create(new { model = "glimmer", messages, stream = true, max_tokens = limit, temperature = 1.0, top_p = .95, top_k = 64, chat_template_kwargs = TemplateOptions(deep) })
         };
         using var response = await api!.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         if (!response.IsSuccessStatusCode) throw new IOException($"추론 오류 {(int)response.StatusCode} • 입력 길이와 모델 설정을 확인하세요.");

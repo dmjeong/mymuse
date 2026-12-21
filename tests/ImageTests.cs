@@ -1,0 +1,67 @@
+using System.IO;
+using System.Text;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using MyMuse;
+
+partial class Program
+{
+    static ScreenImage CreateScreen(string dir, bool second)
+    {
+        var visual = new DrawingVisual();
+        using (var drawing = visual.RenderOpen())
+        {
+            drawing.DrawRectangle(Brushes.White, null, new Rect(0, 0, 800, 400));
+            drawing.DrawRectangle(second ? Brushes.Blue : Brushes.Red, null, new Rect(0, 155, 800, 245));
+            drawing.DrawText(new FormattedText(second ? "OrderService.cs:42" : "ERROR 404", System.Globalization.CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight, new Typeface("Arial"), 65, Brushes.Black, 1), new Point(40, 40));
+        }
+        var bitmap = new RenderTargetBitmap(800, 400, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var name = second ? "after.png" : "before.png";
+        var path = Path.Combine(dir, name);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(bitmap));
+        using (var file = File.Create(path)) png.Save(file);
+        var frozen = ScreenImage.Read(path);
+        File.Delete(path);
+        return Task.Run(() => ScreenImage.Create(name, frozen, ScreenImage.Full(frozen), default)).GetAwaiter().GetResult();
+    }
+
+    static async Task VisionServer(string folder, string exe, ScreenImage[] screens)
+    {
+        string root = Path.Combine(folder, "vision-test");
+        var model = Path.Combine(root, "SmolVLM-256M-Instruct-Q8_0.gguf");
+        if (!File.Exists(model)) return;
+        string projector = Path.Combine(root, "mmproj-SmolVLM-256M-Instruct-Q8_0.gguf");
+        await Assets.Verify(model, "2a31195d3769c0b0fd0a4906201666108834848db768af11de1d2cef7cd35e65", default);
+        await Assets.Verify(projector, "7e943f7c53f0382a6fc41b6ee0c2def63ba4fded9ab8ed039cc9e2ab905e0edd", default);
+        using var engine = new Engine();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        var ct = timeout.Token;
+        await engine.Start(exe, model, new(folder, 8192, Vision: true, Cpu: true), ct, projector);
+        Assert(engine.Ready, "vision projector initialized");
+        foreach (int n in new[] { 1, 2 })
+        {
+            var response = new StringBuilder();
+            var end = await engine.Stream([new("user", n == 1 ? "What color is the large rectangle?" : "What are the colors of the two rectangles?")],
+                screens.Take(n).Select(x => x.DataUrl).ToList(), s => response.Append(s), ct, 60);
+            Console.WriteLine($"VISION {n} {end} {response}");
+            Assert(response.Length > 0 && end is TurnState.Complete or TurnState.Truncated, "live vision response with " + n + " image(s)");
+        }
+        var rootCode = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(exe)!, "vision-mixed")).FullName;
+        var source = Path.Combine(rootCode, "OrderService.cs");
+        File.WriteAllText(source, "public class OrderService { public int Load() => 404; }");
+        var catalog = new CodeIndex(SourceLoader.Load([source], ct), ct);
+        var review = await AnalysisPlan.Build(engine, new(folder, 8192, Vision: true), "What is the main color of each image according to the measurements?",
+            catalog, screens, [], false, false, _ => { }, ct);
+        var mixed = new StringBuilder();
+        var state = await engine.Stream(review.Prompt, review.Images, s => mixed.Append(s), ct, 320);
+        Console.WriteLine($"MIXED {state} {mixed}");
+        Assert(mixed.Length > 0 && review.Prompt.Last().content.Contains("OrderService") && review.Images.Length == 2, "live mixed code and images request");
+        var text = new StringBuilder();
+        await engine.Stream([new("user", "Describe a tree.")], null, s => text.Append(s), ct, 12);
+        Assert(text.Length > 0, "return to text chat after vision");
+    }
+}

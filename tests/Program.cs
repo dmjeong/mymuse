@@ -10,7 +10,10 @@ partial class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is ["--ocr"]) { OcrChecks(); return; }
         var dir = Directory.CreateTempSubdirectory("MuseTest-").FullName;
+        ScreenImage[] screens = [CreateScreen(dir, false), CreateScreen(dir, true)];
+        foreach (var screen in screens) Console.WriteLine($"OCR {screen.Language} {screen.Ocr}");
         using var w = new MainWindow(dir);
         var grid = (System.Windows.Controls.Grid)w.Content; grid.Background = w.Background; grid.Measure(new Size(1120, 770)); grid.Arrange(new Rect(0, 0, 1120, 770)); grid.UpdateLayout();
         var shot = new RenderTargetBitmap(1120, 770, 96, 96, PixelFormats.Pbgra32);
@@ -41,17 +44,19 @@ partial class Program
         File.WriteAllText(path, "other"); try { edit.Apply("wrong"); throw new Exception(); } catch (IOException) { }
         Assert(File.ReadAllText(path) == "other", "conflict");
         WindowTests(dir);
+        AttachmentWindowTests(dir, screens);
         HistoryTests(dir);
         FileTests(dir);
         Task.Run(async () =>
         {
+            await AnalysisTests(dir, screens);
             await StreamTests();
             await DocumentTests(dir, args.FirstOrDefault());
             await ConfigurationTests(dir);
-            if (args.Length > 0) await Live(Path.GetFullPath(args[0]), dir);
+            if (args.Length > 0) await Live(Path.GetFullPath(args[0]), dir, screens);
         }).GetAwaiter().GetResult();
     }
-    static async Task Live(string folder, string dir)
+    static async Task Live(string folder, string dir, ScreenImage[] screens)
     {
         foreach (var kv in Assets.Hashes.Where(x => x.Key.EndsWith(".zip")))
             await Assets.Verify(Path.Combine(folder, kv.Key), kv.Value, default);
@@ -73,6 +78,7 @@ partial class Program
         await e.Stream([new("user", "a new story")], null, x => answer.Append(x), default, 16);
         Assert(answer.Length > 0, "live recovery after abort");
         e.Dispose(); Assert(!e.Ready, "resume and unload");
+        await VisionServer(folder, exe, screens);
         await Task.Delay(2000); foreach (var file in Directory.GetFiles(dir, "*.dll")) File.Delete(file);
     }
 }

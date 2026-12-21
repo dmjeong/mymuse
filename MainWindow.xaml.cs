@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Input;
 using Microsoft.Win32;
 using System.Windows.Threading;
@@ -49,7 +48,6 @@ public partial class MainWindow : Window, IDisposable
     bool allowActions;
     string? pendingQuestion;
     string[] docs = [];
-    string? photo;
     Evidence? references;
     Edit? previous;
     bool closed;
@@ -110,10 +108,10 @@ public partial class MainWindow : Window, IDisposable
     void State(string msg) { Status.Text = msg; Status.ToolTip = msg; }
     void Busy(bool busy)
     {
-        Power.IsEnabled = Side.IsEnabled = Tools.IsEnabled = Input.IsEnabled = Starters.IsEnabled = !busy;
+        Power.IsEnabled = Side.IsEnabled = Attachments.IsEnabled = Tools.IsEnabled = Input.IsEnabled = Starters.IsEnabled = AnalysisStarters.IsEnabled = !busy;
         Send.Content = busy ? "중지 ■" : "전송 ↑";
         Power.Content = engine.Ready ? "모델 종료" : "모델 시작";
-        Hint.Text = engine.Ready ? "질문을 입력하거나 문서를 첨부하세요." : "모델 및 설정에서 로컬 파일을 준비하세요.";
+        SetHint();
         if (!busy) Input.Focus();
     }
     async Task Run(Func<CancellationToken, Task> action)
@@ -153,7 +151,7 @@ public partial class MainWindow : Window, IDisposable
         {
             await Configuration.Change(Config, engine.Ready ? options : null, next, Prepare, StartEngine, Unload, ct, lifetime.Token);
             options = next;
-            Clear(this, null!);
+            RenderAttachments();
         }
         else
         {
@@ -252,28 +250,11 @@ public partial class MainWindow : Window, IDisposable
         Input.Focus(); Input.CaretIndex = Input.Text.Length;
     }
     void Key(object s, KeyEventArgs e) { if (e.Key == System.Windows.Input.Key.Enter && Keyboard.Modifiers == ModifierKeys.None) { e.Handled = true; SendClick(s, e); } }
-    void Clear(object s, RoutedEventArgs e) { photo = null; docs = []; references = null; Files.Text = ""; Files.ToolTip = null; }
-    void Docs(object s, RoutedEventArgs e)
-    {
-        var d = new OpenFileDialog { Multiselect = true, Filter = "문서|*.txt;*.md;*.docx;*.xlsx;*.pdf" };
-        if (d.ShowDialog() == true) { Clear(s, e); docs = d.FileNames; Files.Text = string.Join("   ", docs.Select(Path.GetFileName)); Files.ToolTip = string.Join("\n", docs); }
-    }
-    void Picture(object s, RoutedEventArgs e)
-    {
-        if (!options.Vision) { Info("모델 설정에서 이미지 입력을 켜고 모델을 다시 시작하세요."); return; }
-        var d = new OpenFileDialog { Filter = "이미지|*.png;*.jpg;*.jpeg" };
-        if (d.ShowDialog() != true) return;
-        var bmp = new BitmapImage(); bmp.BeginInit(); bmp.CacheOption = BitmapCacheOption.OnLoad; bmp.UriSource = new Uri(d.FileName); bmp.DecodePixelWidth = 1024; bmp.EndInit();
-        if (bmp.PixelHeight > 8192) throw new IOException("이미지가 너무 깁니다.");
-        var enc = new JpegBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp));
-        using var stream = new MemoryStream(); enc.Save(stream);
-        Clear(s, e); photo = "data:image/jpeg;base64," + Convert.ToBase64String(stream.ToArray()); Files.Text = d.SafeFileName;
-    }
     void Retry(object s, RoutedEventArgs e)
     {
         if (pendingQuestion != null && pendingQuestion == Input.Text.Trim()) { SendClick(s, e); return; }
         if (chat.Turns.Count < 2) return;
-        if (chat.Turns[^2].Scope != null && docs.Length == 0 && photo == null) { Input.Text = chat.Turns[^2].content; State("해당 질문에 사용할 자료를 다시 첨부하세요."); return; }
+        if (chat.Turns[^2].Scope != null && !HasAttachments) { Input.Text = chat.Turns[^2].content; State("해당 질문에 사용할 자료를 다시 첨부하세요."); return; }
         Input.Text = chat.Turns[^2].content; SendClick(s, e);
     }
 
@@ -282,6 +263,7 @@ public partial class MainWindow : Window, IDisposable
         if (cancel != null) { cancel.Cancel(); return; }
         if (!engine.Ready) { Info("먼저 모델을 시작하세요."); return; }
         string question = Input.Text.Trim();
+        if (question.Length == 0 && HasAttachments) question = Suggested();
         if (question.Length > 0) await Run(ct => Answer(engine, question, Ask, ct));
     }
 
@@ -289,11 +271,20 @@ public partial class MainWindow : Window, IDisposable
     {
         State("입력 준비 중");
         references = null;
+        ViewSources.Visibility = Visibility.Collapsed;
         allowActions = false;
         pendingQuestion = question;
         List<Turn> prompt;
         Evidence? evidence = null;
-        if (docs.Length > 0)
+        AnalysisPlan? plan = null;
+        if (codeIndex != null || pictures.Count > 0)
+        {
+            plan = await AnalysisPlan.Build(model, options, question, codeIndex, pictures, docs, HighEffort.IsChecked == true,
+                codeIndex != null && ReviewAll.IsChecked == true, State, ct);
+            evidence = plan.Evidence;
+            prompt = plan.Prompt;
+        }
+        else if (docs.Length > 0)
         {
             State(options.Semantic && !Search.IsSummary(question) ? "전체 문서 의미 검색 중" : "문서 읽는 중");
             evidence = await Task.Run(() => Evidence.Find(docs, question, options.Semantic ? options.Folder : null, ct), ct);
@@ -301,30 +292,31 @@ public partial class MainWindow : Window, IDisposable
             prompt = await evidence.Prepare(model, question, options.Context, State, ct);
             await Task.Run(() => evidence.EnsureCurrent(ct), ct);
         }
-        else prompt = await Conversation.PlainPrompt(model, chat.Turns, question, photo != null, options.Context, ct);
+        else prompt = await Conversation.PlainPrompt(model, chat.Turns, question, false, options.Context, ct);
         ct.ThrowIfCancellationRequested();
-        State(prompt.Count - 2 < chat.Turns.Count ? "이전 대화 일부 제외 • 생성 중" : "답변 생성 중");
+        State(plan != null ? plan.Coverage + " · 분석 중" : prompt.Count - 2 < chat.Turns.Count ? "이전 대화 일부 제외 • 생성 중" : "답변 생성 중");
         Bubble("나", question);
         var box = Bubble("MyMuse", "");
         Scroll.ScrollToEnd();
         var watch = Stopwatch.StartNew();
         double delay = 0;
-        string? scope = evidence != null ? "document" : photo != null ? "image" : null;
+        string? scope = plan != null ? "analysis" : evidence != null ? "document" : null;
         Turn answer;
         try
         {
-            var end = await model.Stream(prompt, photo, x =>
+            var end = await model.Stream(prompt, plan?.Images, x =>
             {
                 if (delay == 0) delay = watch.Elapsed.TotalSeconds;
                 box.AppendText(x);
                 Scroll.ScrollToEnd();
-            }, ct);
+            }, ct, plan?.Limit ?? Conversation.OutputLimit, plan?.Deep ?? false);
             if (string.IsNullOrWhiteSpace(box.Text))
                 throw new IOException(end == TurnState.Truncated ? "출력 한도까지 본문이 생성되지 않았습니다." : "빈 응답입니다. 다시 시도하세요.");
             if (evidence != null) await Task.Run(() => evidence.EnsureCurrent(ct), ct);
             ct.ThrowIfCancellationRequested();
-            answer = evidence?.Validate(box.Text, end) ?? new("assistant", box.Text, end, scope);
+            answer = evidence?.Validate(box.Text, end, scope ?? "document", plan?.ResultNote) ?? new("assistant", box.Text, end, scope);
             references = evidence;
+            ViewSources.Visibility = evidence == null ? Visibility.Collapsed : Visibility.Visible;
         }
         catch (Exception error)
         {
@@ -350,7 +342,7 @@ public partial class MainWindow : Window, IDisposable
         Input.Clear();
         if (!Save()) return;
         State(answer.State == TurnState.Complete
-            ? $"첫 글자 {delay:F1}초   /   " + (engine.Speed > 0 ? $"{engine.Speed:F1} 토큰/초" : "완료")
+            ? (plan != null ? plan.Coverage + "   /   " : "") + $"첫 글자 {delay:F1}초   /   " + (engine.Speed > 0 ? $"{engine.Speed:F1} 토큰/초" : "완료")
             : Conversation.Label(answer.State) + " · 문맥과 파일 변경에서 제외");
     }
 }

@@ -54,18 +54,13 @@ public partial class MainWindow
         var next = new Options(folder.Text, (int)size.SelectedItem, vision.IsChecked == true, auto.IsChecked == true, cpu.IsChecked == true);
         await Load(download, next with { Semantic = semantic.IsChecked == true });
     }
-    void Actions(object s, RoutedEventArgs e)
+    async void OpenEvidence(object sender, RoutedEventArgs e)
     {
-        var panel = new StackPanel { Margin = new Thickness(20) };
-        var win = Dialog("작업", panel);
-        var answer = chat.Turns.LastOrDefault();
-        string? draft = allowActions ? Conversation.Draft(answer) : null;
-        panel.Children.Add(Label(draft != null ? "마지막 답변을 검토하세요. 코드는 실행되지 않습니다." :
-            "완료된 답변과 닫힌 코드 블록만 파일에 적용할 수 있습니다."));
-        if (references is Evidence evidence) panel.Children.Add(Btn("최근 검색 원문 및 인용 번호 확인", () =>
+        if (references is not Evidence evidence) return;
+        await Run(async ct =>
         {
-            try { evidence.EnsureCurrent(default); }
-            catch (Exception ex) { references = null; win.Close(); Info(ex.Message); return; }
+            try { await Task.Run(() => evidence.EnsureCurrent(ct), ct); }
+            catch (IOException) { references = null; ViewSources.Visibility = Visibility.Collapsed; throw; }
             var view = new StackPanel { Margin = new Thickness(20) };
             var items = evidence.Sources.Select((p, i) => new
             {
@@ -75,19 +70,33 @@ public partial class MainWindow
             }).ToList();
             var list = new ListBox { ItemsSource = items, DisplayMemberPath = "Title", Height = 200 };
             var path = Label("");
-            var excerpt = new TextBox { TextWrapping = TextWrapping.Wrap, IsReadOnly = true, Padding = new Thickness(8), Height = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            var excerpt = new TextBox { TextWrapping = TextWrapping.Wrap, IsReadOnly = true, Padding = new Thickness(8), Height = 220, FontFamily = new FontFamily("Consolas, Malgun Gothic"), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             list.SelectionChanged += (_, _) =>
             {
                 if (list.SelectedIndex < 0) return;
                 var p = items[list.SelectedIndex].Source;
                 path.Text = evidence.PathFor(p);
                 excerpt.Text = p.Text;
+                excerpt.ScrollToHome();
             };
             list.SelectedIndex = evidence.Cited.Count > 0 ? evidence.Cited.Min() - 1 : 0;
             view.Children.Add(Label("인용 번호와 원문의 위치를 대조합니다. 답변의 사실 여부는 원문을 읽고 판단하세요."));
             view.Children.Add(list); view.Children.Add(path); view.Children.Add(excerpt);
-            Dialog("선택한 자료에서 추출한 원문", view).ShowDialog();
-        }));
+            view.Children.Add(Btn("선택한 근거 복사", () => { if (excerpt.Text.Length > 0) Clipboard.SetText(excerpt.Text); }));
+            Dialog("분석에 사용한 원문과 측정값", view, Math.Min(850, SystemParameters.WorkArea.Width * .92)).ShowDialog();
+
+        });
+    }
+
+    void Actions(object s, RoutedEventArgs e)
+    {
+        var panel = new StackPanel { Margin = new Thickness(20) };
+        var win = Dialog("작업", panel);
+        var answer = chat.Turns.LastOrDefault();
+        string? draft = allowActions ? Conversation.Draft(answer) : null;
+        panel.Children.Add(Label(draft != null ? "마지막 답변을 검토하세요. 코드는 실행되지 않습니다." :
+            "완료된 답변과 닫힌 코드 블록만 파일에 적용할 수 있습니다."));
+        if (references != null) panel.Children.Add(Btn("최근 분석 근거 확인", () => { win.Close(); OpenEvidence(s, e); }));
         panel.Children.Add(Btn("진단 정보 확인 및 내보내기", () =>
         {
             var report = $"MyMuse / llama.cpp b13563\n{Environment.OSVersion}\n{Gpu.Text}\nContext {options.Context}, Vision {options.Vision}, CPU {options.Cpu}, E5 {options.Semantic}\nReady {engine.Ready}, tokens/s {engine.Speed:F1}";
