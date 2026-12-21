@@ -1,0 +1,16 @@
+name: Windows build and local smoke tests
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore MyMuse.csproj -r win-x64 --locked-mode
+      - run: dotnet build MyMuse.csproj -c Release -r win-x64 --no-restore
+      - run: dotnet run --project tests/Smoke.csproj -c Release -r win-x64
