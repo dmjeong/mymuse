@@ -13,3 +13,4 @@ artifacts/
 *.log
 *.key
 *.part
+*.bak

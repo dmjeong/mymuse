@@ -9,5 +9,6 @@
 <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16"/>
 <PackageReference Include="PdfPig" Version="0.1.16"/>
 <PackageReference Include="DocumentFormat.OpenXml" Version="3.5.1"/>
-</ItemGroup>
+<PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0"/><PackageReference Include="Tokenizers.HuggingFace" Version="3.23.1"/></ItemGroup>
 </Project>
+
