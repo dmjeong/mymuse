@@ -4,9 +4,9 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 namespace MyMuse;
 
-public sealed class Engine : IDisposable
+public sealed class Engine : IInference, IDisposable
 {
-    [DllImport("kernel32.dll")] static extern IntPtr CreateJobObject(IntPtr attr, string? name);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr attr, string? name);
     [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int cls, byte[] info, int len);
     [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
@@ -25,8 +25,8 @@ public sealed class Engine : IDisposable
         file = Path.Combine(Path.GetDirectoryName(exe)!, Guid.NewGuid() + ".key");
         File.WriteAllText(file, key);
         var psi = new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe), CreateNoWindow = true, UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
-        foreach (var k in psi.Environment.Keys.Where(k => k.StartsWith("LLAMA_ARG_")).ToArray()) psi.Environment.Remove(k);
-        foreach (string a in new[] { "-m", model, "-a", "glimmer", "--host", "127.0.0.1", "--port", port.ToString(), "--api-key-file", file, "--offline", "--no-webui", "--no-slots", "-c", o.Context.ToString(), "-np", "1", "-fa", "auto", "--fit", "on", "--fit-target", "1536" }) psi.ArgumentList.Add(a);
+        foreach (var k in psi.Environment.Keys.Where(k => k.StartsWith("LLAMA_ARG_", StringComparison.OrdinalIgnoreCase)).ToArray()) psi.Environment.Remove(k);
+        foreach (string a in new[] { "-m", model, "-a", "glimmer", "--host", "127.0.0.1", "--port", port.ToString(System.Globalization.CultureInfo.InvariantCulture), "--api-key-file", file, "--offline", "--no-webui", "--no-slots", "-c", o.Context.ToString(System.Globalization.CultureInfo.InvariantCulture), "-np", "1", "-fa", "auto", "--fit", "on", "--fit-target", "1536" }) psi.ArgumentList.Add(a);
         if (o.Cpu) { psi.ArgumentList.Add("-ngl"); psi.ArgumentList.Add("0"); }
         if (o.Vision)
         {
@@ -66,28 +66,63 @@ public sealed class Engine : IDisposable
         catch { client.Dispose(); throw; }
     }
     public double Speed { get; private set; }
-    public async Task Stream(List<Turn> turns, string? image, Action<string> receive, CancellationToken ct, int limit = 2048)
+    static readonly object TemplateOptions = new { reasoning_effort = "low" };
+    static List<object> Messages(IEnumerable<Turn> turns) => turns.Select(t => (object)new { t.role, t.content }).ToList();
+
+    public async Task<int> CountTokens(List<Turn> turns, CancellationToken ct)
+    {
+        var client = api ?? throw new IOException("엔진 연결이 끊어졌습니다.");
+        using var template = await client.PostAsJsonAsync("apply-template",
+            new { messages = Messages(turns), chat_template_kwargs = TemplateOptions, add_generation_prompt = true }, ct);
+        template.EnsureSuccessStatusCode();
+        var rendered = await template.Content.ReadFromJsonAsync<JsonElement>(ct);
+        using var tokens = await client.PostAsJsonAsync("tokenize",
+            new { content = rendered.GetProperty("prompt").GetString(), add_special = true, parse_special = true }, ct);
+        tokens.EnsureSuccessStatusCode();
+        return (await tokens.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("tokens").GetArrayLength();
+    }
+    public async Task<TurnState> Stream(List<Turn> turns, string? image, Action<string> receive, CancellationToken ct, int limit = 2048)
     {
         Speed = 0;
-        var messages = turns.Cast<object>().ToList();
+        var messages = Messages(turns);
         if (image != null) messages[^1] = new { role = "user", content = new object[] { new { type = "text", text = turns[^1].content }, new { type = "image_url", image_url = new { url = image } } } };
         using var request = new HttpRequestMessage(HttpMethod.Post, "v1/chat/completions")
         {
-            Content = JsonContent.Create(new { model = "glimmer", messages, stream = true, max_tokens = limit, temperature = 1.0, top_p = .95, top_k = 64, chat_template_kwargs = new { reasoning_effort = "low" } })
+            Content = JsonContent.Create(new { model = "glimmer", messages, stream = true, max_tokens = limit, temperature = 1.0, top_p = .95, top_k = 64, chat_template_kwargs = TemplateOptions })
         };
         using var response = await api!.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         if (!response.IsSuccessStatusCode) throw new IOException($"추론 오류 {(int)response.StatusCode} • 입력 길이와 모델 설정을 확인하세요.");
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct));
+        return await ReadStream(reader, receive, ct, speed => Speed = speed);
+    }
+
+    public static async Task<TurnState> ReadStream(TextReader reader, Action<string> receive, CancellationToken ct, Action<double>? updateSpeed = null)
+    {
+        TurnState end = TurnState.Interrupted;
         while (await reader.ReadLineAsync(ct) is string line)
         {
-            if (!line.StartsWith("data:")) continue;
+            ct.ThrowIfCancellationRequested();
+            if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
             var body = line[5..].Trim();
-            if (body == "[DONE]") return;
+            if (body == "[DONE]") return end;
+            if (body.Length == 0) continue;
             using var json = JsonDocument.Parse(body);
             var root = json.RootElement;
-            if (root.TryGetProperty("timings", out var tm) && tm.TryGetProperty("predicted_per_second", out var sp) && sp.ValueKind == JsonValueKind.Number) Speed = sp.GetDouble();
-            if (!root.TryGetProperty("choices", out var choices)) throw new IOException("응답 오류");
-            if (choices.GetArrayLength() > 0 && choices[0].GetProperty("delta").TryGetProperty("content", out var part) && part.GetString() is string s) receive(s);
+            if (root.TryGetProperty("timings", out var tm) && tm.TryGetProperty("predicted_per_second", out var sp) && sp.ValueKind == JsonValueKind.Number) updateSpeed?.Invoke(sp.GetDouble());
+            if (root.TryGetProperty("error", out _) || !root.TryGetProperty("choices", out var choices)) throw new IOException("응답 오류");
+            if (choices.GetArrayLength() == 0) continue;
+            var item = choices[0];
+            if (item.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object &&
+                delta.TryGetProperty("content", out var part) && part.ValueKind == JsonValueKind.String)
+                receive(part.GetString()!);
+            ct.ThrowIfCancellationRequested();
+            if (item.TryGetProperty("finish_reason", out var reason) && reason.ValueKind == JsonValueKind.String)
+                end = reason.GetString() switch
+                {
+                    "stop" => TurnState.Complete,
+                    "length" => TurnState.Truncated,
+                    _ => TurnState.Interrupted
+                };
         }
         throw new IOException("응답 연결이 중단되었습니다.");
     }
@@ -101,4 +136,3 @@ public sealed class Engine : IDisposable
         if (file != null) try { File.Delete(file); } catch { }
     }
 }
-

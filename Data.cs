@@ -1,46 +1,24 @@
-using Microsoft.Data.Sqlite;
 using System.Text.RegularExpressions;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 namespace MyMuse;
 
-public record Chat(string Id, string Title, List<Turn> Turns)
-{
-    public override string ToString() => Title;
-}
-public sealed class History(string file)
-{
-    SqliteConnection Open()
-    {
-        var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = file, Pooling = false }.ToString());
-        db.Open(); using var cmd = db.CreateCommand();
-        cmd.CommandText = "CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY, data BLOB)";
-        cmd.ExecuteNonQuery(); return db;
-    }
-    public void Save(Chat c)
-    {
-        using var db = Open(); using var cmd = db.CreateCommand();
-        cmd.CommandText = "INSERT OR REPLACE INTO chats VALUES($id,$data)";
-        cmd.Parameters.AddWithValue("$id", c.Id);
-        cmd.Parameters.AddWithValue("$data", ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(c), null, DataProtectionScope.CurrentUser)); cmd.ExecuteNonQuery();
-    }
-    public List<Chat> Read()
-    {
-        using var db = Open(); using var cmd = db.CreateCommand(); cmd.CommandText = "SELECT data FROM chats ORDER BY rowid DESC";
-        using var r = cmd.ExecuteReader(); var list = new List<Chat>();
-        while (r.Read()) list.Add(JsonSerializer.Deserialize<Chat>(ProtectedData.Unprotect((byte[])r[0], null, DataProtectionScope.CurrentUser))!);
-        return list;
-    }
-    public void Delete(string id)
-    {
-        using var db = Open(); using var cmd = db.CreateCommand(); cmd.CommandText = "DELETE FROM chats WHERE id=$i"; cmd.Parameters.AddWithValue("$i", id); cmd.ExecuteNonQuery();
-    }
-}
-
-public record Passage(string FileName, string Location, string Text);
+public record Passage(string FileName, string Location, string Text, int Source = 0);
 public static class Search
 {
-    static IEnumerable<Passage> Read(string path)
+    static int ColumnIndex(string? address, int fallback)
+    {
+        if (string.IsNullOrEmpty(address)) return fallback;
+        int index = 0;
+        foreach (var c in address.TrimStart('$').ToUpperInvariant())
+        {
+            if (c is < 'A' or > 'Z') break;
+            index = checked(index * 26 + c - 'A' + 1);
+        }
+        return index > 0 ? index : fallback;
+    }
+
+    static IEnumerable<Passage> Read(string path, CancellationToken ct)
     {
         string name = Path.GetFileName(path);
         switch (Path.GetExtension(path).ToLowerInvariant())
@@ -66,86 +44,81 @@ public static class Search
                     {
                         if (sheet.State != null && sheet.State.Value != SheetStateValues.Visible) continue;
                         if (wb.GetPartById(sheet.Id!) is not WorksheetPart part) continue;
-                        foreach (var row in part.Worksheet!.Descendants<Row>())
+                        var hidden = part.Worksheet!.Descendants<Column>().Where(c => c.Hidden?.Value == true)
+                            .Select(c => (Min: c.Min!.Value, Max: c.Max!.Value)).ToArray();
+                        foreach (var row in part.Worksheet.Descendants<Row>())
                         {
+                            ct.ThrowIfCancellationRequested();
                             if (row.Hidden?.Value == true) continue;
-                            var cells = row.Elements<Cell>().Select(c =>
+                            var cells = new List<string>();
+                            int column = 0;
+                            foreach (var c in row.Elements<Cell>())
                             {
+                                column = ColumnIndex(c.CellReference?.Value, column + 1);
+                                if (hidden.Any(range => range.Min <= column && column <= range.Max)) continue;
                                 var v = c.CellValue?.Text ?? c.InlineString?.InnerText ?? "";
-                                if (c.DataType?.Value == CellValues.SharedString) v = strings![int.Parse(v)];
-                                return c.CellReference + "=" + v;
-                            });
+                                if (c.DataType?.Value == CellValues.SharedString) v = strings![int.Parse(v, System.Globalization.CultureInfo.InvariantCulture)];
+                                if (v.Length > 0) cells.Add(c.CellReference + "=" + v);
+                            }
+                            if (cells.Count == 0) continue;
                             yield return new(name, $"{sheet.Name} {row.RowIndex}행", string.Join(" ", cells));
                         }
                     }
                 }
                 break;
             default:
-                var lines = File.ReadAllLines(path, new UTF8Encoding(false, true));
-                for (int i = 0; i < lines.Length; i += 12) yield return new(name, $"{i + 1}~{Math.Min(i + 12, lines.Length)}행", string.Join("\n", lines.Skip(i).Take(12)));
+                int line = 1;
+                foreach (var group in File.ReadLines(path, new UTF8Encoding(false, true)).Chunk(12))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    yield return new(name, $"{line}~{line + group.Length - 1}행", string.Join("\n", group));
+                    line += group.Length;
+                }
                 break;
         }
     }
+
+    public static bool IsSummary(string query) => Regex.IsMatch(query, @"요약|정리해|정리\s*부탁|정리$|\bsummari[sz]e\b|\bsummary\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    static readonly HashSet<string> Common = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "이", "그", "저", "것", "의", "가", "은", "는", "를", "좀", "줘", "대한", "관련", "대해", "알려", "알려줘", "문서", "첨부",
+        "어떻게", "얼마인가요", "무엇인가요", "어디", "어떤", "무슨", "있나요", "하는", "자료", "내용", "무엇", "the", "is", "a", "of", "what"
+    };
+
     public static List<Passage> Find(string[] paths, string query, CancellationToken ct, string? semantic = null)
     {
+        ct.ThrowIfCancellationRequested();
         if (paths.Length > 100 || paths.Sum(p => new FileInfo(p).Length) > 200_000_000) throw new IOException("문서 100개, 200 MB 이하만 선택하세요.");
-        var words = Regex.Matches(query, @"[\p{L}\p{N}]+").Select(m => Regex.Replace(m.Value, @"(?<=..)(은|는|이|가|을|를|의|에서|으로)$", "")).Distinct().Take(24).ToArray();
+        bool summary = IsSummary(query);
+        var words = Regex.Matches(query, @"[\p{L}\p{N}]+")
+            .Select(m => Regex.Replace(m.Value, @"(?<=..)(에서는|에서|으로|에게|은|는|이|가|을|를|의|에|와|과)$", ""))
+            .Where(w => !Common.Contains(w)).Distinct(StringComparer.OrdinalIgnoreCase).Take(24).ToArray();
+        if (!summary && words.Length == 0 && semantic is null) return [];
         var hits = new List<(int score, Passage data)>();
         long count = 0;
-        foreach (var path in paths)
+        for (int source = 0; source < paths.Length; source++)
         {
-            foreach (var p in Read(path))
+            var path = paths[source];
+            bool duplicate = paths.Count(x => string.Equals(Path.GetFileName(x), Path.GetFileName(path), StringComparison.OrdinalIgnoreCase)) > 1;
+            foreach (var p in Read(path, ct))
             {
                 ct.ThrowIfCancellationRequested();
                 if ((count += p.Text.Length) > 40_000_000) throw new IOException("추출 텍스트 한도 초과");
-                for (int i = 0; i < p.Text.Length; i += 700)
+                for (int i = 0; i < p.Text.Length;)
                 {
-                    var chunk = p.Text.Substring(i, Math.Min(850, p.Text.Length - i)).Trim();
-                    if (chunk.Length == 0) continue;
-                    int score = words.Where(w => chunk.Contains(w, StringComparison.OrdinalIgnoreCase)).Sum(w => w.Length);
-                    if (semantic != null || score > 0 || Regex.IsMatch(query, "요약|정리|summarize")) hits.Add((score, p with { Text = chunk }));
+                    int size = Math.Min(850, p.Text.Length - i);
+                    if (i + size < p.Text.Length && char.IsHighSurrogate(p.Text[i + size - 1])) size--;
+                    var chunk = p.Text.Substring(i, size).Trim();
+                    int score = summary ? 0 : words.Where(w => chunk.Contains(w, StringComparison.OrdinalIgnoreCase)).Sum(w => w.Length);
+                    if (chunk.Length > 0 && (summary || semantic != null || score > 0))
+                        hits.Add((score, p with { Text = chunk, Source = source, FileName = duplicate ? $"파일 {source + 1} · {p.FileName}" : p.FileName }));
+                    if (i + size == p.Text.Length) break;
+                    i += summary ? size : 700;
+                    if (char.IsLowSurrogate(p.Text[i])) i--;
                 }
             }
         }
-        return Retrieval.Rank(hits, words, query, semantic, ct);
+        return summary ? hits.Select(x => x.data).ToList() : Retrieval.Rank(hits, words, query, semantic, ct);
     }
 }
-
-public class Edit
-{
-    public string PathName { get; }
-    public string Original { get; }
-    readonly byte[] raw;
-    byte[]? applied;
-    static void Check(string path)
-    {
-        if (path.StartsWith(@"\\") || path[2..].Contains(':')) throw new IOException("로컬 파일만 허용");
-        for (string? p = path; p != null; p = Path.GetDirectoryName(p))
-            if (File.GetAttributes(p).HasFlag(FileAttributes.ReparsePoint)) throw new IOException("연결 경로는 수정할 수 없습니다.");
-    }
-    public Edit(string path)
-    {
-        PathName = Path.GetFullPath(path); Check(PathName);
-        if (!Regex.IsMatch(PathName, @"\.(cs|py|txt|md|js|ts|json|css|html|xml)$", RegexOptions.IgnoreCase) || new FileInfo(path).Length > 64000) throw new IOException("64 KB 이하 텍스트 소스만 허용");
-        raw = File.ReadAllBytes(path); Original = new UTF8Encoding(false, true).GetString(raw).TrimStart('\ufeff');
-    }
-    void Replace(byte[] expected, byte[] data)
-    {
-        Check(PathName);
-        if (!File.ReadAllBytes(PathName).SequenceEqual(expected)) throw new IOException("원본이 변경되어 중단했습니다.");
-        var temp = PathName + "." + Guid.NewGuid() + ".tmp";
-        try
-        {
-            File.WriteAllBytes(temp, data);
-            File.Replace(temp, PathName, PathName + "." + Guid.NewGuid() + ".bak");
-        }
-        finally { if (File.Exists(temp)) File.Delete(temp); }
-    }
-    public void Apply(string value)
-    {
-        var data = Encoding.UTF8.GetBytes((raw.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? "\ufeff" : "") + value);
-        Replace(raw, data); applied = data;
-    }
-    public void Undo() { Replace(applied ?? throw new IOException("복구할 변경 없음"), raw); applied = null; }
-}
-

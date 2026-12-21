@@ -4,14 +4,14 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using MyMuse;
-class Program
+partial class Program
 {
     static void Assert(bool ok, string name) { if (!ok) throw new Exception(name); Console.WriteLine("PASS " + name); }
     [STAThread]
     static void Main(string[] args)
     {
         var dir = Directory.CreateTempSubdirectory("MuseTest-").FullName;
-        var w = new MainWindow();
+        using var w = new MainWindow(dir);
         var grid = (System.Windows.Controls.Grid)w.Content; grid.Background = w.Background; grid.Measure(new Size(1120, 770)); grid.Arrange(new Rect(0, 0, 1120, 770)); grid.UpdateLayout();
         var shot = new RenderTargetBitmap(1120, 770, 96, 96, PixelFormats.Pbgra32);
         shot.Render((Visual)w.Content);
@@ -36,15 +36,20 @@ class Program
         Assert(Search.Find([excel], "12345", default).Single().Text == "A1=12345", "Excel");
         if (args.Length > 0 && File.Exists(Path.Combine(args[0], "model.onnx")))
             Assert(Search.Find([path], "비용", default, args[0]).Count == 1, "E5 inference");
-        var edit = new Edit(path); edit.Apply("new"); edit.Undo();
+        var edit = new Edit(dir, path); edit.Apply("new"); edit.Undo();
         Assert(File.ReadAllText(path) == edit.Original, "restore");
         File.WriteAllText(path, "other"); try { edit.Apply("wrong"); throw new Exception(); } catch (IOException) { }
         Assert(File.ReadAllText(path) == "other", "conflict");
-        var db = Path.Combine(dir, "history.db");
-        var h = new History(db); h.Save(new Chat("a", "secretTitle", [new("user", "secretBody")]));
-        Assert(!Encoding.UTF8.GetString(File.ReadAllBytes(db)).Contains("secret") && h.Read().Single().Turns.Single().content == "secretBody", "DPAPI");
-        h.Delete("a"); Assert(h.Read().Count == 0, "delete");
-        if (args.Length > 0) Live(Path.GetFullPath(args[0]), dir).GetAwaiter().GetResult();
+        WindowTests(dir);
+        HistoryTests(dir);
+        FileTests(dir);
+        Task.Run(async () =>
+        {
+            await StreamTests();
+            await DocumentTests(dir, args.FirstOrDefault());
+            await ConfigurationTests(dir);
+            if (args.Length > 0) await Live(Path.GetFullPath(args[0]), dir);
+        }).GetAwaiter().GetResult();
     }
     static async Task Live(string folder, string dir)
     {
@@ -54,15 +59,20 @@ class Program
         var exe = Assets.Extract(folder, dir);
         await e.Start(exe, Path.Combine(folder, "test.gguf"), new(folder, 2048, Cpu: true), default);
         Assert(e.Ready, "llama-server authentication + health");
+        var count = await e.CountTokens([new("user", "Once upon a time")], default);
+        Assert(count is > 0 and < 2048, "live chat template and tokenizer");
+        var end = await e.Stream([new("user", "Once upon a time")], null, _ => { }, default, 1);
+        Assert(end == TurnState.Truncated, "live length is incomplete");
         var answer = new StringBuilder();
         await e.Stream([new("user", "Once upon a time")], null, t => answer.Append(t), default, 32);
         Assert(answer.Length > 0, "live SSE");
         using var stop = new CancellationTokenSource();
-        try { await e.Stream([new("user", "a story")], null, _ => stop.Cancel(), stop.Token); } catch (OperationCanceledException) { }
+        try { await e.Stream([new("user", "a story")], null, _ => stop.Cancel(), stop.Token); throw new Exception("did not cancel"); } catch (OperationCanceledException) { }
         Assert(stop.IsCancellationRequested, "abort");
-        await e.Stream([new("user", "a new story")], null, _ => { }, default, 16);
+        answer.Clear();
+        await e.Stream([new("user", "a new story")], null, x => answer.Append(x), default, 16);
+        Assert(answer.Length > 0, "live recovery after abort");
         e.Dispose(); Assert(!e.Ready, "resume and unload");
         await Task.Delay(2000); foreach (var file in Directory.GetFiles(dir, "*.dll")) File.Delete(file);
     }
 }
-

@@ -1,5 +1,9 @@
 name: Windows build and local smoke tests
-on: [pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -12,5 +16,5 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet restore MyMuse.csproj -r win-x64 --locked-mode
-      - run: dotnet build MyMuse.csproj -c Release -r win-x64 --no-restore
+      - run: dotnet build MyMuse.csproj -c Release -r win-x64 --no-restore -p:AnalysisMode=Recommended -warnaserror
       - run: dotnet run --project tests/Smoke.csproj -c Release -r win-x64

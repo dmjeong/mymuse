@@ -6,7 +6,7 @@ namespace MyMuse;
 
 public static class Retrieval
 {
-    // Only the active request gets an index. Bound semantic work on large imports.
+    // Only the active request gets an index. All passages participate in semantic ranking.
     public static List<Passage> Rank(List<(int score, Passage data)> hits, string[] words, string query, string? folder, CancellationToken ct)
     {
         if (hits.Count == 0) return [];
@@ -47,7 +47,7 @@ public static class Retrieval
                 var inputs = session.InputMetadata.Keys.Select(k => NamedOnnxValue.CreateFromTensor(k,
                     new DenseTensor<long>(k == "input_ids" ? ids : Enumerable.Repeat(k == "attention_mask" ? 1L : 0L, ids.Length).ToArray(), new[] { 1, ids.Length }))).ToList();
                 using var result = session.Run(inputs);
-                var tensor = result.First().AsTensor<float>();
+                var tensor = result[0].AsTensor<float>();
                 int width = tensor.Dimensions[^1];
                 var vec = new double[width]; int i = 0;
                 foreach (float f in tensor) vec[i++ % width] += f;
@@ -55,11 +55,21 @@ public static class Retrieval
                 return vec.Select(x => x / norm).ToArray();
             }
             var q = Embed("query: " + query);
-            var scores = lexical.Take(64).Select(x => (x.i, sim: Embed("passage: " + hits[x.i].data.Text).Zip(q, (a, b) => a * b).Sum())).OrderByDescending(x => x.sim);
-            order = 0; foreach (var x in scores.Where(x => x.sim >= .75)) Add(x.i, ++order);
+            var similarities = new Dictionary<string, double>(StringComparer.Ordinal);
+            var scores = new List<(int i, double sim)>();
+            foreach (var x in lexical)
+            {
+                ct.ThrowIfCancellationRequested();
+                var text = hits[x.i].data.Text;
+                if (!similarities.TryGetValue(text, out var sim))
+                {
+                    sim = Embed("passage: " + text).Zip(q, (a, b) => a * b).Sum();
+                    similarities.Add(text, sim);
+                }
+                scores.Add((x.i, sim));
+            }
+            order = 0; foreach (var x in scores.OrderByDescending(x => x.sim).Where(x => x.sim >= .75)) Add(x.i, ++order);
         }
-        if (rank.Count == 0 && System.Text.RegularExpressions.Regex.IsMatch(query, "요약|정리|summarize"))
-            return hits.Take(5).Select(x => x.data).ToList();
         return rank.OrderByDescending(k => k.Value).Take(5).Select(k => hits[k.Key].data).ToList();
     }
 }
