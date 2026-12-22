@@ -59,6 +59,10 @@ partial class Program
                     var png = new PngBitmapEncoder();
                     png.Frames.Add(BitmapFrame.Create(shot));
                     using (var image = File.Create(Path.Combine(dir, "analysis.png"))) png.Save(image);
+                    ui.PairButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert(ui.PictureGrid.Children.Count == 2 && ui.PictureGrid.Columns == 2, "side by side compares both images");
+                    ui.PinButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert(ui.ImageHost.Visibility == Visibility.Collapsed && ui.CodeHost.Visibility == Visibility.Visible, "hide image restores full code pane");
                     var model = new MixedModel();
                     await ui.Answer(model, "화면 관련 코드", _ => false, default);
                     var history = new History(Path.Combine(home, "history.db"));
@@ -68,6 +72,7 @@ partial class Program
                     var tools = (WrapPanel)ui.FindName("Tools");
                     tools.Children.OfType<Button>().Single(b => b.Content.ToString() == "비우기").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Assert(bar.Children.Count == 0 && ((Border)ui.FindName("Attachments")).Visibility == Visibility.Collapsed, "WPF clear removes mixed inputs");
+                    await WorkspaceTests(dir);
                 }
                 catch (Exception ex) { error = ex; }
                 finally { frame.Continue = false; }

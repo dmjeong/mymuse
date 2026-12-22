@@ -17,6 +17,8 @@ public partial class MainWindow
         MaxHeight = SystemParameters.WorkArea.Height * .92,
         FontFamily = FontFamily,
         FontSize = 14,
+        Resources = Resources,
+        Foreground = Foreground,
         Background = Background
     };
     Button Btn(string label, Action click, bool primary = false)
@@ -60,7 +62,7 @@ public partial class MainWindow
         await Run(async ct =>
         {
             try { await Task.Run(() => evidence.EnsureCurrent(ct), ct); }
-            catch (IOException) { references = null; ViewSources.Visibility = Visibility.Collapsed; throw; }
+            catch (IOException) { EndResult(); references = null; ViewSources.Visibility = Visibility.Collapsed; throw; }
             var view = new StackPanel { Margin = new Thickness(20) };
             var items = evidence.Sources.Select((p, i) => new
             {
@@ -83,7 +85,14 @@ public partial class MainWindow
             view.Children.Add(Label("인용 번호와 원문의 위치를 대조합니다. 답변의 사실 여부는 원문을 읽고 판단하세요."));
             view.Children.Add(list); view.Children.Add(path); view.Children.Add(excerpt);
             view.Children.Add(Btn("선택한 근거 복사", () => { if (excerpt.Text.Length > 0) Clipboard.SetText(excerpt.Text); }));
-            Dialog("분석에 사용한 원문과 측정값", view, Math.Min(850, SystemParameters.WorkArea.Width * .92)).ShowDialog();
+            var detail = Dialog("분석에 사용한 원문과 측정값", view, Math.Min(850, SystemParameters.WorkArea.Width * .92));
+            view.Children.Add(Btn("작업 공간에서 열기", () =>
+            {
+                if (list.SelectedIndex < 0) return;
+                detail.Close();
+                NavigateSource(evidence, list.SelectedIndex + 1);
+            }, true));
+            detail.ShowDialog();
 
         });
     }
@@ -108,41 +117,16 @@ public partial class MainWindow
         if (draft != null)
         {
             if (draft != answer?.content) panel.Children.Add(Btn("첫 코드 블록 복사", () => Clipboard.SetText(draft)));
-            panel.Children.Add(Btn("프로젝트 및 파일 선택 후 변경안 검토", () => { win.Close(); Review(draft); }));
+            panel.Children.Add(Btn("파일 선택 후 변경안 검토", () => { win.Close(); Review(draft, true); }));
         }
         if (previous != null) panel.Children.Add(Btn("마지막 변경 복원", () =>
         {
-            if (Ask(previous.PathName + "\n변경 전 상태로 복원할까요?")) { previous.Undo(); previous = null; win.Close(); }
+            if (Ask(previous.PathName + "\n변경 전 상태로 복원할까요?")) { previous.Undo(); previous = null; win.Close(); RefreshAfterEdit(); }
         }));
         panel.Children.Add(Btn("메모장 열기", () =>
         {
             if (Ask("Windows 메모장을 실행할까요?")) Process.Start(Path.Combine(Environment.SystemDirectory, "notepad.exe"));
         }));
         win.ShowDialog();
-    }
-    void Review(string draft)
-    {
-        var root = new OpenFolderDialog { Title = "변경을 허용할 프로젝트 폴더 선택" };
-        if (root.ShowDialog() != true) return;
-        var picker = new OpenFileDialog { InitialDirectory = root.FolderName, Filter = "UTF-8 원본|*.cs;*.py;*.txt;*.md;*.js;*.ts;*.json;*.css;*.html;*.xml" };
-        if (!picker.ShowDialog().GetValueOrDefault()) return;
-        var edit = new Edit(root.FolderName, picker.FileName);
-        var panel = new StackPanel { Margin = new Thickness(16) };
-        var win = Dialog("파일 변경 검토", panel, 900);
-        panel.Children.Add(Label(edit.PathName + "\n왼쪽 원본  /  오른쪽 새 파일 전체 내용"));
-        var panes = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Height = 380 };
-        TextBox Editor(string text, bool read) => new() { Text = text, FontFamily = new FontFamily("Consolas"), IsReadOnly = read, AcceptsReturn = true, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(3) };
-        var proposal = Editor(draft, false);
-        panes.Children.Add(Editor(edit.Original, true)); panes.Children.Add(proposal); panel.Children.Add(panes);
-        var changes = Label(edit.Changes(draft));
-        proposal.TextChanged += (_, _) => changes.Text = edit.Changes(proposal.Text);
-        panel.Children.Add(changes);
-        panel.Children.Add(Btn("백업 후 전체 교체", () =>
-        {
-            if (proposal.Text.Length > 0 && Ask(edit.PathName + "\n전체 파일을 오른쪽 내용으로 교체할까요? 같은 폴더에 .bak 백업이 남습니다."))
-            {
-                edit.Apply(proposal.Text); previous = edit; win.Close();
-            }
-        }, true)); win.ShowDialog();
     }
 }

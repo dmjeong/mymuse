@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 using System.Windows.Input;
 using Microsoft.Win32;
 using System.Windows.Threading;
@@ -59,8 +58,9 @@ public partial class MainWindow : Window, IDisposable
         Config = Path.Combine(home ?? Home, "settings.json");
         history = new History(home == null ? ":memory:" : Path.Combine(home, "history.db"));
         InitializeComponent();
+        if (home != null) options = Configuration.Read(Config, options);
+        InitWorkspace(home);
         if (home == null) return;
-        options = Configuration.Read(Config, options);
         Loaded += async (_, _) => { Refresh(); GpuInfo(); timer.Start(); if (options.Auto) await Load(false); };
         timer.Tick += (_, _) => GpuInfo();
         Closed += (_, _) => Dispose();
@@ -85,7 +85,8 @@ public partial class MainWindow : Window, IDisposable
             var exe = Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe");
             using var p = Process.Start(new ProcessStartInfo(exe, "--query-gpu=name,memory.free,memory.total --format=csv,noheader,nounits") { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true })!;
             var row = (await p.StandardOutput.ReadLineAsync())!.Split(',');
-            Gpu.Text = $"{row[0]}\n여유 {row[1]} /{row[2]} MiB";
+            Gpu.Text = $"{row[0].Replace("NVIDIA ", "", StringComparison.Ordinal)} · 여유 {row[1].Trim()} MiB";
+            Gpu.ToolTip = $"{row[0]}   {row[1]} / {row[2]} MiB";
         }
         catch { Gpu.Text = "GPU 정보 확인 불가"; }
     }
@@ -109,8 +110,16 @@ public partial class MainWindow : Window, IDisposable
     void Busy(bool busy)
     {
         Power.IsEnabled = Side.IsEnabled = Attachments.IsEnabled = Tools.IsEnabled = Input.IsEnabled = Starters.IsEnabled = AnalysisStarters.IsEnabled = !busy;
-        Send.Content = busy ? "중지 ■" : "전송 ↑";
-        Power.Content = engine.Ready ? "모델 종료" : "모델 시작";
+        ReviewBar.IsEnabled = AnalysisModes.IsEnabled = CropButton.IsEnabled = ModelSetup.IsEnabled = !busy;
+        OpenProject.IsEnabled = CommandSearch.IsEnabled = ResultActions.IsEnabled = ChatActions.IsEnabled = AskCode.IsEnabled = !busy;
+        if (busy) ShowAgent();
+        Send.Content = new Glyph { Symbol = busy ? "stop" : "up" };
+        Send.ToolTip = busy ? "중지" : "전송 · Enter";
+        System.Windows.Automation.AutomationProperties.SetName(Send, (string)Send.ToolTip);
+        PowerText.Text = engine.Ready ? "모델 종료" : "모델 시작";
+        PowerDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, engine.Ready ? "Green" : "Quiet");
+        Power.ToolTip = engine.Ready ? "로컬 모델 실행 중 · 클릭하여 종료" : "로컬 모델을 시작하세요.";
+        RetryButton.Visibility = ShowIf(chat.Turns.Count >= 2 || pendingQuestion != null);
         SetHint();
         if (!busy) Input.Focus();
     }
@@ -191,22 +200,14 @@ public partial class MainWindow : Window, IDisposable
     }
     void Draw()
     {
-        Clear(this, null!); Input.Clear(); Log.Children.Clear();
+        ShowAgent(); Clear(this, null!); Input.Clear(); Log.Children.Clear();
         Welcome.Visibility = chat.Turns.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var t in chat.Turns) Bubble(t.role == "user" ? "나" : "MyMuse", Conversation.Display(t));
         pendingQuestion = null;
+        ChatTitle.ToolTip = ChatTitle.Text = chat.Turns.Count == 0 ? "분석" : chat.Title;
+        RetryButton.Visibility = ShowIf(chat.Turns.Count >= 2);
         allowActions = true;
         Scroll.ScrollToEnd();
-    }
-    TextBox Bubble(string name, string value)
-    {
-        Welcome.Visibility = Visibility.Collapsed;
-        var panel = new StackPanel { Margin = new Thickness(0, 5, 0, 10) };
-        panel.Children.Add(new TextBlock { Text = name, Foreground = Brushes.DarkSlateGray, FontWeight = FontWeights.Bold, Margin = new Thickness(4) });
-        var text = new TextBox { Text = value, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new Thickness(0), Background = Brushes.Transparent, FontSize = 15, Padding = new Thickness(3) };
-        panel.Children.Add(text);
-        Log.Children.Add(new Border { Child = panel, Background = name == "나" ? new SolidColorBrush(Color.FromRgb(237, 244, 239)) : Brushes.Transparent, CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 2, 12, 2) });
-        return text;
     }
     bool Save()
     {
@@ -237,17 +238,12 @@ public partial class MainWindow : Window, IDisposable
     void Rename(object s, RoutedEventArgs e)
     {
         var title = Microsoft.VisualBasic.Interaction.InputBox("대화 제목", "MyMuse", chat.Title);
-        if (title.Trim() != "") { chat = chat with { Title = title.Trim() }; Save(); }
+        if (title.Trim() != "") { chat = chat with { Title = title.Trim() }; ChatTitle.Text = chat.Title; Save(); }
     }
     void Export(object s, RoutedEventArgs e)
     {
         var d = new SaveFileDialog { Filter = "Markdown (평문)|*.md" };
         if (d.ShowDialog() == true) File.WriteAllText(d.FileName, string.Join("\n\n", chat.Turns.Select(t => "## " + t.role + "\n\n" + Conversation.Display(t))));
-    }
-    void Prompt(object sender, RoutedEventArgs e)
-    {
-        Input.Text = ((Button)sender).Content.ToString() switch { "문서 요약" => "첨부 문서의 핵심을 요약하고 근거를 표시해 줘.", "코드 검토" => "아래 코드에서 개선할 점을 알려 줘.\n", _ => "다음 글을 명확하고 자연스럽게 다듬어 줘.\n" };
-        Input.Focus(); Input.CaretIndex = Input.Text.Length;
     }
     void Key(object s, KeyEventArgs e) { if (e.Key == System.Windows.Input.Key.Enter && Keyboard.Modifiers == ModifierKeys.None) { e.Handled = true; SendClick(s, e); } }
     void Retry(object s, RoutedEventArgs e)
@@ -261,7 +257,13 @@ public partial class MainWindow : Window, IDisposable
     async void SendClick(object s, RoutedEventArgs e)
     {
         if (cancel != null) { cancel.Cancel(); return; }
-        if (!engine.Ready) { Info("먼저 모델을 시작하세요."); return; }
+        if (!engine.Ready)
+        {
+            ShowAgent();
+            if (!File.Exists(Path.Combine(options.Folder, Assets.Model))) { Settings(s, e); return; }
+            await Load(false);
+            if (closed || !engine.Ready) return;
+        }
         string question = Input.Text.Trim();
         if (question.Length == 0 && HasAttachments) question = Suggested();
         if (question.Length > 0) await Run(ct => Answer(engine, question, Ask, ct));
@@ -273,6 +275,8 @@ public partial class MainWindow : Window, IDisposable
         references = null;
         ViewSources.Visibility = Visibility.Collapsed;
         allowActions = false;
+        EndResult();
+        StopReview();
         pendingQuestion = question;
         List<Turn> prompt;
         Evidence? evidence = null;
@@ -338,8 +342,11 @@ public partial class MainWindow : Window, IDisposable
         }
         pendingQuestion = null;
         chat = Conversation.Append(chat, question, answer);
+        ChatTitle.ToolTip = ChatTitle.Text = chat.Title;
         allowActions = answer.State == TurnState.Complete;
         Input.Clear();
+        PresentResult(answer);
+        Scroll.ScrollToEnd();
         if (!Save()) return;
         State(answer.State == TurnState.Complete
             ? (plan != null ? plan.Coverage + "   /   " : "") + $"첫 글자 {delay:F1}초   /   " + (engine.Speed > 0 ? $"{engine.Speed:F1} 토큰/초" : "완료")

@@ -25,11 +25,30 @@ public sealed class Edit
             relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             throw new IOException("선택한 프로젝트 폴더 안의 파일만 변경할 수 있습니다.");
         Check(PathName);
-        if (!Regex.IsMatch(PathName, @"\.(cs|py|txt|md|js|ts|json|css|html|xml)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+        if (!Regex.IsMatch(PathName, @"\.(cs|py|txt|md|jsx?|tsx?|xaml|json|css|html|xml)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
             || new FileInfo(PathName).Length > 64000) throw new IOException("64 KB 이하 텍스트 소스만 허용합니다.");
         raw = File.ReadAllBytes(PathName);
         Original = new UTF8Encoding(false, true).GetString(raw).TrimStart('\ufeff');
         if (Original.Contains('\0')) throw new IOException("바이너리 파일은 수정할 수 없습니다.");
+    }
+
+    internal bool MatchesSnapshot(byte[] digest) => SHA256.HashData(raw).SequenceEqual(digest);
+
+    internal string WithSelection(string snapshot, int from, int to, string draft)
+    {
+        if (from < 0 || to <= from || to > snapshot.Length || Original.ReplaceLineEndings("\n") != snapshot)
+            throw new IOException("원본과 편집기의 범위를 대조할 수 없습니다. 새로 고침 후 다시 선택하세요.");
+        // WPF uses normalized offsets. Preserve untouched bytes, including mixed CRLF and LF.
+        int start = -1, end = 0;
+        for (int i = 0; i < to; i++)
+        {
+            if (i == from) start = end;
+            if (Original.AsSpan(end).StartsWith("\r\n", StringComparison.Ordinal)) end++;
+            end++;
+        }
+        string newline = Original.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        if (snapshot[to - 1] != '\n' && draft.EndsWith('\n')) draft = draft[..^1];
+        return Original[..start] + draft.ReplaceLineEndings(newline) + Original[end..];
     }
 
     public string Changes(string value)

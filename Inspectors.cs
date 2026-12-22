@@ -78,9 +78,17 @@ public partial class MainWindow
             if (list.SelectedItem is CodeBlock b) Populate(catalog.Related(b), "연관 후보 · " + b.Title);
         }));
         actions.Children.Add(Btn("목록으로", ApplyFilter));
+        actions.Children.Add(Btn("코드에서 열기", () =>
+        {
+            if (list.SelectedItem is not CodeBlock block) return;
+            win.Close();
+            OpenSource(selection.Files[block.File], block.First);
+        }));
         actions.Children.Add(Btn("선택 위치 질문하기", () =>
         {
             if (list.SelectedItem is not CodeBlock block) return;
+            ShowAgent();
+            OpenSource(selection.Files[block.File], block.First);
             Input.Text = $"{block.Name}:{block.First} {string.Join(" ", block.Definitions.Take(3))} 부근의 동작과 관련 호출 경로를 설명하고 오류 가능성을 검토해 줘.";
             win.Close();
             Input.Focus();

@@ -82,24 +82,36 @@ public static class Conversation
         match.Groups["fence"].Value[0] == open[0] && match.Groups["fence"].Length >= open.Length &&
         string.IsNullOrWhiteSpace(match.Groups["tail"].Value);
 
-    public static string? Draft(Turn? answer)
+    internal sealed record Fragment(string Before, string Code, string After);
+    public static string? Draft(Turn? answer) => Draft(answer, out _);
+    internal static string? Draft(Turn? answer, out Fragment? fragment)
     {
+        fragment = null;
         if (answer is not { role: "assistant", State: TurnState.Complete }) return null;
         string? open = null, draft = null;
         var code = new StringBuilder();
-        foreach (var line in answer.content.ReplaceLineEndings("\n").Split('\n'))
+        var lines = answer.content.ReplaceLineEndings("\n").Split('\n');
+        int start = -1, end = -1;
+        for (int i = 0; i < lines.Length; i++)
         {
+            var line = lines[i];
             var match = Fence.Match(line);
             if (open == null)
             {
-                if (match.Success) { open = match.Groups["fence"].Value; code.Clear(); }
+                if (match.Success) { open = match.Groups["fence"].Value; code.Clear(); if (draft == null) start = i; }
                 else if (line.Contains(new string((char)96, 3), StringComparison.Ordinal) || line.Contains("~~~", StringComparison.Ordinal)) return null;
             }
-            else if (Closes(match, open)) { draft ??= code.ToString(); open = null; }
+            else if (Closes(match, open))
+            {
+                if (draft == null) { draft = code.ToString(); end = i; }
+                open = null;
+            }
             else code.Append(line).Append('\n');
         }
         if (answer.Scope == "analysis" && draft == null) return null;
         var value = draft ?? answer.content;
-        return open == null && !string.IsNullOrWhiteSpace(value) ? value : null;
+        if (open != null || string.IsNullOrWhiteSpace(value)) return null;
+        if (draft != null) fragment = new(string.Join('\n', lines[..start]).TrimEnd(), draft, string.Join('\n', lines[(end + 1)..]).TrimStart());
+        return value;
     }
 }

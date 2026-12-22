@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup>
-<Version>0.3.0-preview</Version>
+<Version>0.4.0-preview</Version>
 <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
 <UseWPF>true</UseWPF><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
 <DefaultItemExcludes>$(DefaultItemExcludes);.sdk/**;.local/**;dist/**;tests/**;artifacts/**</DefaultItemExcludes>
@@ -8,6 +8,8 @@
 </PropertyGroup>
 <ItemGroup>
 <InternalsVisibleTo Include="Smoke"/>
+<PackageReference Include="AvalonEdit" Version="6.3.1.120"/>
+<PackageReference Include="DiffPlex" Version="1.9.0"/>
 <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0"/>
 <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16"/>
 <PackageReference Include="PdfPig" Version="0.1.16"/>

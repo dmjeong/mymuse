@@ -33,12 +33,15 @@ public partial class MainWindow
             _ => "무엇을 분석할까요?"
         };
         WelcomeTitle.Text = heading;
-        Starters.Visibility = code || image ? Visibility.Collapsed : Visibility.Visible;
-        AnalysisStarters.Visibility = code || image ? Visibility.Visible : Visibility.Collapsed;
+        ModelSetup.Visibility = ShowIf(!engine.Ready);
+        Diagnose.Content = code ? "문제 원인 찾기" : image ? "화면 분석" : "문서 요약";
+        AnalysisStarters.Visibility = ShowIf(HasAttachments);
+        Explain.Visibility = Compare.Visibility = ShowIf(code || image);
         Explain.Content = code ? "동작 설명" : "문자 추출";
         Compare.Content = code ? "수정안 제시" : pictures.Count > 1 ? "화면 비교" : "배치 분석";
         Hint.Text = code || image
-            ? "첨부 항목을 눌러 범위를 확인하고, 질문을 고르거나 직접 입력하세요."
+            ? "코드와 화면을 확인한 뒤 아래 질문을 선택하거나 직접 입력하세요."
+            : docs.Length > 0 ? "문서에 관해 질문하거나 전체 요약을 선택하세요."
             : engine.Ready ? "코드와 스크린샷을 함께 넣으면 관련 위치를 찾을 수 있습니다." : "모델 및 설정에서 로컬 파일을 준비하세요.";
     }
 
@@ -55,6 +58,7 @@ public partial class MainWindow
     void SetQuestion(string question)
     {
         if (Input.Text.Length > 0 && !Ask("작성 중인 질문을 추천 분석 질문으로 바꿀까요?")) return;
+        ShowAgent();
         Input.Text = question;
         Input.Focus();
         Input.CaretIndex = Input.Text.Length;
@@ -72,15 +76,20 @@ public partial class MainWindow
     void RenderAttachments()
     {
         SetHint();
+        EndResult();
+        StopReview();
         references = null;
         ViewSources.Visibility = Visibility.Collapsed;
         pendingQuestion = null;
         AttachmentList.Children.Clear();
         Attachments.Visibility = HasAttachments ? Visibility.Visible : Visibility.Collapsed;
-        AnalysisModes.Visibility = pictures.Count > 0 || codeIndex != null ? Visibility.Visible : Visibility.Collapsed;
+        ClearButton.Visibility = ShowIf(HasAttachments);
+        AnalysisModes.Visibility = Visibility.Collapsed;
         ReviewAll.Visibility = codeIndex == null ? Visibility.Collapsed : Visibility.Visible;
         ImageMode.Text = pictures.Count == 0 ? "" : options.Vision ? "이미지 + OCR" : "OCR 문자만 · 화면 분석은 모델 설정에서 켜세요";
+        ImageMode.Visibility = ShowIf(pictures.Count > 0);
         if (codeIndex == null) ReviewAll.IsChecked = false;
+        ModeChanged(this, null!);
         var lines = new List<string>();
         if (codeIndex != null)
         {
@@ -102,22 +111,29 @@ public partial class MainWindow
             Chip((i + 1).ToString(System.Globalization.CultureInfo.CurrentCulture), () => InspectImage(index),
                 () => { pictures.RemoveAt(index); RenderAttachments(); }, $"{image.Name} · {image.Size}\n클릭하여 영역과 OCR 확인", image.Preview);
         }
-        Files.Text = string.Join("   /   ", lines);
-        Files.ToolTip = Files.Text;
+        Files.ToolTip = string.Join("   /   ", lines);
+        var summary = new List<string>();
+        if (codeIndex != null) summary.Add($"코드 {codeIndex.Selection.Files.Length}개");
+        if (pictures.Count > 0) summary.Add($"화면 {pictures.Count}장");
+        if (docs.Length > 0) summary.Add($"문서 {docs.Length}개");
+        Files.Text = string.Join(" · ", summary) + (codeIndex?.Selection.Limited == true ? " (일부)" : "");
+        SyncExplorer();
+        SyncPictures();
     }
 
     void Chip(string label, Action open, Action remove, string tip, BitmapSource? thumbnail = null)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         var show = Btn(label, open);
-        show.Padding = new Thickness(8, 5, 8, 5);
         show.ToolTip = tip;
-        show.Background = Brushes.White;
+        show.SetResourceReference(BackgroundProperty, "Pane");
+        show.FontSize = 12;
+        show.Padding = new Thickness(5, 4, 5, 4);
         if (thumbnail != null)
         {
             var pair = new StackPanel { Orientation = Orientation.Horizontal };
             pair.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
-            pair.Children.Add(new Image { Source = thumbnail, Width = 46, Height = 30, Stretch = Stretch.Uniform });
+            pair.Children.Add(new Image { Source = thumbnail, Width = 28, Height = 17, Stretch = Stretch.Uniform });
             show.Content = pair;
         }
         row.Children.Add(show);
@@ -176,6 +192,8 @@ public partial class MainWindow
                 {
                     State("붙여넣은 화면 문자 인식 중");
                     var image = await Task.Run(() => ScreenImage.Create($"클립보드 {pictures.Count + 1}", frozen, ScreenImage.Full(frozen), ct), ct);
+                    pictureIndex = pictures.Count;
+                    hidePreview = false;
                     pictures.Add(image);
                     RenderAttachments();
                     State("화면을 첨부했습니다. 미리보기에서 영역을 선택할 수 있습니다.");
@@ -219,6 +237,7 @@ public partial class MainWindow
             }, ct));
         }
         ct.ThrowIfCancellationRequested();
+        if (additions.Count > 0) { pictureIndex = pictures.Count; hidePreview = false; }
         docs = nextDocs;
         codeIndex = nextCode;
         pictures.AddRange(additions);
