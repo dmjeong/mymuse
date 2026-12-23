@@ -96,6 +96,7 @@ public partial class MainWindow
             var catalog = codeIndex.Selection;
             lines.Add($"코드 {catalog.Files.Length}개 · 선언 후보 {codeIndex.Symbols}개 · C# 구문 오류 {codeIndex.Errors}건");
             if (catalog.Limited) lines.Add("일부만 로드됨");
+            if (catalog.EncodingFailures.Length > 0) lines.Add($"인코딩 오류 {catalog.EncodingFailures.Length}개");
             Chip("코드 탐색", InspectCode, () => { codeIndex = null; RenderAttachments(); }, string.Join("\n", catalog.Entries));
         }
         if (docs.Length > 0)
@@ -242,7 +243,8 @@ public partial class MainWindow
         codeIndex = nextCode;
         pictures.AddRange(additions);
         RenderAttachments();
-        State(codeIndex?.Selection.Limited == true ? "일부만 불러왔습니다. 더 작은 폴더를 선택하세요." :
+        State(codeIndex?.Selection.EncodingFailures.Length > 0 ? $"인코딩 오류 {codeIndex.Selection.EncodingFailures.Length}개 · 코드 탐색에서 제외된 파일을 확인하세요." :
+            codeIndex?.Selection.Limited == true ? "일부만 불러왔습니다. 더 작은 폴더를 선택하세요." :
             "첨부 완료 · 자료를 눌러 확인하거나 바로 전송하세요.");
     });
 }

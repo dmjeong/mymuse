@@ -1,9 +1,10 @@
 using System.Text.RegularExpressions;
+using System.Text.Unicode;
 
 namespace MyMuse;
 
-internal sealed record SourceFile(string Path, string Name, string[] Lines, byte[] Digest);
-internal sealed record SourceSelection(string[] Entries, SourceFile[] Files, int Skipped, bool Limited);
+internal sealed record SourceFile(string Path, string Name, string[] Lines, byte[] Digest, string EncodingName);
+internal sealed record SourceSelection(string[] Entries, SourceFile[] Files, int Skipped, bool Limited, string[] EncodingFailures);
 
 internal static class SourceLoader
 {
@@ -62,13 +63,27 @@ internal static class SourceLoader
         return skip;
     }
 
-    static string Decode(byte[] bytes)
+    // UTF-32 LE starts with the UTF-16 LE marker. Check the longer markers first.
+    static readonly (Encoding Codec, string Name)[] MarkedEncodings =
+    [
+        (new UTF32Encoding(false, true, true), "UTF-32 LE"),
+        (new UTF32Encoding(true, true, true), "UTF-32 BE"),
+        (new UnicodeEncoding(false, true, true), "UTF-16 LE"),
+        (new UnicodeEncoding(true, true, true), "UTF-16 BE"),
+        (new UTF8Encoding(true, true), "UTF-8 BOM")
+    ];
+    static readonly Lazy<Encoding> Korean = new(() => CodePagesEncodingProvider.Instance.GetEncoding(
+        949, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)!);
+
+    static (string Text, string EncodingName) Decode(ReadOnlySpan<byte> bytes)
     {
-        using var sr = new StreamReader(new MemoryStream(bytes), new UTF8Encoding(false, true), true);
-        string text = sr.ReadToEnd();
-        if (text.Contains('\0') || text.Contains("-----BEGIN PRIVATE KEY-----", StringComparison.Ordinal))
-            throw new InvalidDataException("바이너리 또는 개인 키 파일");
-        return text;
+        foreach (var (codec, name) in MarkedEncodings)
+        {
+            if (bytes.StartsWith(codec.Preamble))
+                return (codec.GetString(bytes[codec.Preamble.Length..]), name);
+        }
+        // Only unmarked files get a fallback. A malformed BOM-tagged file is an error.
+        return Utf8.IsValid(bytes) ? (Encoding.UTF8.GetString(bytes), "UTF-8") : (Korean.Value.GetString(bytes), "CP949");
     }
 
     internal static SourceSelection Load(IEnumerable<string> entries, CancellationToken ct)
@@ -76,6 +91,7 @@ internal static class SourceLoader
         var paths = entries.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var files = new List<SourceFile>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var encodingFailures = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long bytes = 0;
         int skipped = 0;
         bool limited = false;
@@ -101,7 +117,8 @@ internal static class SourceLoader
                     }
                     return;
                 }
-                if (!Supported(path) || !seen.Add(path)) { skipped++; return; }
+                if (!Supported(path)) { skipped++; return; }
+                if (seen.Contains(path) || encodingFailures.Contains(path)) return;
                 long length = new FileInfo(path).Length;
                 if (length is > FileLimit or 0) { skipped++; return; }
                 if (files.Count >= MaxFiles || bytes + length > MaxBytes) { limited = true; return; }
@@ -109,13 +126,21 @@ internal static class SourceLoader
                 if (stream.Length != length) { skipped++; return; }
                 byte[] raw = new byte[length];
                 stream.ReadExactly(raw);
-                var lines = Decode(raw).ReplaceLineEndings("\n").Split('\n');
+                var (text, encodingName) = Decode(raw);
+                if (text.Contains('\0') || text.Contains("-----BEGIN PRIVATE KEY-----", StringComparison.Ordinal))
+                {
+                    skipped++;
+                    return;
+                }
+                var lines = text.ReplaceLineEndings("\n").Split('\n');
                 if (lines.All(string.IsNullOrWhiteSpace) || lines.Length > 30000) { skipped++; return; }
                 string label = prefix + Path.GetRelativePath(root, path).Replace('\\', '/');
-                files.Add(new(path, label, lines, SHA256.HashData(raw)));
+                files.Add(new(path, label, lines, SHA256.HashData(raw), encodingName));
+                seen.Add(path);
                 bytes += length;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException or InvalidDataException) { skipped++; }
+            catch (DecoderFallbackException) { encodingFailures.Add(path); skipped++; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { skipped++; }
         }
 
         int ordinal = 0;
@@ -127,7 +152,9 @@ internal static class SourceLoader
                 ? $"선택{ordinal}/" : "";
             Collect(p, folder ? p : Path.GetDirectoryName(p)!, prefix, [], 0);
         }
+        if (files.Count == 0 && encodingFailures.Count > 0)
+            throw new IOException($"문자 인코딩을 읽을 수 없습니다.\n{encodingFailures.First()}\n원본 인코딩을 확인하고 복사본을 UTF-8로 저장해 다시 열어 주세요.");
         if (files.Count == 0) throw new IOException("읽을 수 있는 소스 파일이 없습니다. 파일 형식, 제외 규칙과 용량을 확인하세요.");
-        return new(paths, files.ToArray(), skipped, limited);
+        return new(paths, files.ToArray(), skipped, limited, encodingFailures.ToArray());
     }
 }

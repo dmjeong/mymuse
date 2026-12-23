@@ -111,7 +111,7 @@ public partial class MainWindow
         excerptPath = null;
         activeFile = file;
         if (line < 1) line = lastLine.GetValueOrDefault(file.Path, 1);
-        DisplayText(string.Join('\n', file.Lines), file.Name, FileKind(file.Path).Language, line);
+        DisplayText(string.Join('\n', file.Lines), file.Name, $"{FileKind(file.Path).Language}  ·  {file.EncodingName}", line);
         SelectInTree(file);
     }
     void EmptyEditor()

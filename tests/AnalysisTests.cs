@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -41,8 +42,57 @@ partial class Program
         }
     }
 
+    // Fixed Windows-949 bytes for 한글똠. The last syllable is outside the EUC-KR subset.
+    static byte[] LegacyCpp() =>
+        [.. "int Total() { return 1; }\r\n// "u8, 0xC7, 0xD1, 0xB1, 0xDB, 0x8C, 0x63, .. "\r\n"u8];
+
+    static async Task KoreanSources(string dir)
+    {
+        string root = Directory.CreateDirectory(Path.Combine(dir, "한글 소스")).FullName;
+        string path = Path.Combine(root, "주문.Cpp");
+        var bytes = LegacyCpp();
+        File.WriteAllBytes(path, bytes);
+        var imported = SourceLoader.Load([root, path], default);
+        var file = imported.Files.Single();
+        Assert(imported.Skipped == 0 && file.EncodingName == "CP949" && file.Lines[1] == "// 한글똠",
+            "Korean CP949 C++ source and overlapping folder selection");
+        var plan = await AnalysisPlan.Build(new ReviewModel(), new Options(root), "주문.Cpp:2 한글똠", new CodeIndex(imported, default),
+            [], [], false, false, _ => { }, default);
+        Assert(plan.Prompt.Last().content.Contains("2 | // 한글똠") && File.ReadAllBytes(path).SequenceEqual(bytes),
+            "Korean C++ lines reach the analysis prompt with original bytes intact");
+        plan.Evidence.EnsureCurrent(default);
+
+        foreach (Encoding codec in new Encoding[] { new UTF8Encoding(false), Encoding.UTF8, Encoding.Unicode,
+            Encoding.BigEndianUnicode, Encoding.UTF32, new UTF32Encoding(true, true) })
+        {
+            File.WriteAllText(path, "// 한글 🌐", codec);
+            var unicode = SourceLoader.Load([path], default).Files.Single();
+            Assert(unicode.Lines.Single() == "// 한글 🌐" && unicode.EncodingName.StartsWith("UTF-", StringComparison.Ordinal),
+                $"Korean Unicode source {codec.WebName} with {codec.Preamble.Length} BOM bytes");
+        }
+        Assert(Rejects<IOException>(() => plan.Evidence.EnsureCurrent(default)), "Korean source change invalidates original evidence");
+        string invalid = Path.Combine(root, "invalid.cpp");
+        File.WriteAllBytes(invalid, [0x2F, 0x2F, 0x81]);
+        try
+        {
+            SourceLoader.Load([invalid], default);
+            throw new Exception("malformed CP949 accepted");
+        }
+        catch (IOException error)
+        {
+            Assert(error.Message.Contains("invalid.cpp") && error.Message.Contains("인코딩"), "invalid encoding identifies the source");
+        }
+        File.WriteAllBytes(invalid, [.. Encoding.UTF8.Preamble, .. bytes]);
+        File.WriteAllBytes(Path.Combine(root, "binary.cpp"), [.. bytes, 0]);
+        File.WriteAllBytes(Path.Combine(root, "key.cpp"), [.. bytes, .. "-----BEGIN PRIVATE KEY-----"u8]);
+        var batch = SourceLoader.Load([root], default);
+        Assert(batch.Files.Single().Path == path && batch.EncodingFailures.SequenceEqual([invalid]) && batch.Skipped == 3,
+            "malformed BOM source reported without admitting binary or key content");
+    }
+
     static async Task AnalysisTests(string dir, ScreenImage[] screens)
     {
+        await KoreanSources(dir);
         var root = Project(dir);
         var files = SourceLoader.Load([root], default);
         var code = new CodeIndex(files, default);

@@ -163,5 +163,10 @@ partial class Program
         Click(ui.ClearButton);
         Assert(ui.Tabs.Children.Count == 0 && ui.Editor.Text.Length == 0 && ui.PictureGrid.Children.Count == 0,
             "clearing removes editor content and thumbnails");
+        string legacy = Path.Combine(home, "한글.cpp");
+        File.WriteAllBytes(legacy, LegacyCpp());
+        await ui.AddFiles([legacy]);
+        Assert(ui.Editor.Text.Contains("// 한글똠") && ui.LanguageLabel.Text.Contains("CP949"),
+            "workspace displays Korean C++ text and CP949 encoding");
     }
 }

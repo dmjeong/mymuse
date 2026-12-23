@@ -17,6 +17,17 @@ public partial class MainWindow
         panel.Children.Add(Label($"파일 {selection.Files.Length}개 · 선언 후보 {catalog.Symbols}개 · C# 구문 오류 {catalog.Errors}건 · 제외 항목 {selection.Skipped}개" +
             (selection.Limited ? "\n한도에 도달했습니다. 불러온 파일만 검토합니다." : "") +
             "\n기호와 경로, 본문을 검색하세요. 관련 위치는 이름으로 찾은 후보입니다. 코드는 실행하지 않습니다."));
+        if (selection.EncodingFailures.Length > 0)
+        {
+            var failures = new Expander
+            {
+                Header = $"문자 인코딩 오류로 제외된 파일 {selection.EncodingFailures.Length}개",
+                Content = new ListBox { ItemsSource = selection.EncodingFailures, MaxHeight = 120 },
+                Margin = new Thickness(6, 0, 6, 10),
+                Foreground = Ink("Gold")
+            };
+            panel.Children.Add(failures);
+        }
         var controls = new DockPanel();
         var onlyErrors = new CheckBox { Content = "C# 구문 오류만" };
         var search = new TextBox { Padding = new Thickness(8), Margin = new Thickness(4), ToolTip = "함수명, 파일명 또는 오류 문구" };
