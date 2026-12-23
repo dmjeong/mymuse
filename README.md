@@ -2,14 +2,32 @@
 
 Meta Muse Glimmer 1.5 30B를 Windows PC에서 실행하는 한국어 데스크톱 앱입니다. WPF 화면과 로컬 llama.cpp 서버로 구성한 시험판입니다. [전체 개발 계획](DEVELOPMENT_PLAN.md)과 [릴리스](https://github.com/dmjeong/mymuse/releases)를 참고하세요.
 
+## GitHub에서 소스 ZIP을 받아 실행하기
+
+1. 다른 Windows x64 PC에서 저장소에 접근할 수 있는 GitHub 계정으로 로그인합니다. **main → Code → Download ZIP**을 누르거나 [최신 소스 ZIP](https://github.com/dmjeong/mymuse/archive/refs/heads/main.zip)을 받으세요.
+2. 압축을 **모두 풀고** `mymuse-main` 폴더에서 **Run-MyMuse.cmd**를 더블클릭합니다. Git과 Visual Studio는 설치하지 않아도 됩니다.
+3. .NET 10 SDK가 없으면 **Y**를 눌러 Microsoft 공식 SDK를 받습니다. 약 304 MB를 내려받아 SHA-512를 확인한 뒤 `%LOCALAPPDATA%\MyMuse\tools`에 풉니다. 관리자 권한 없이 현재 사용자만 사용합니다.
+4. NuGet 패키지를 복원하고 앱을 빌드하는 동안 창을 열어 두세요. 완료되면 MyMuse가 열립니다. 다음 실행 때도 같은 `Run-MyMuse.cmd`를 사용합니다. 폴더에 쓰기 권한이 있어야 합니다.
+5. 코드 탐색과 Windows OCR은 바로 쓸 수 있습니다. AI 답변을 받으려면 아래 **모델 및 설정** 안내를 따르세요. SDK와 모델은 별도입니다.
+
+처음에는 인터넷 연결이 필요합니다. 이전 ZIP에 실행 스크립트가 없다면 위의 **최신 소스 ZIP**을 새로 받으세요. 회사 PC에서 다운로드가 제한되면 [.NET 10 SDK Windows x64](https://dotnet.microsoft.com/ko-kr/download/dotnet/10.0)를 먼저 설치한 후 다시 실행할 수 있습니다.
+
+### Visual Studio에서 직접 실행하기
+
+[Visual Studio 2026의 .NET 데스크톱 개발 워크로드와 .NET 10](https://learn.microsoft.com/ko-kr/dotnet/desktop/wpf/get-started/create-app-visual-studio)을 설치합니다. **MyMuse.sln**을 열고 **MyMuse**를 시작 프로젝트로 지정한 후 **F5**를 누릅니다. `Smoke`는 테스트용입니다. .NET 10 SDK가 설치되어 있다면 소스 폴더의 터미널에서도 실행할 수 있습니다.
+
+~~~powershell
+dotnet run --project .\MyMuse.csproj -c Release
+~~~
+
 ![프로젝트 탐색기와 코드, 첨부 이미지, 답변과 변경안을 함께 표시하는 MyMuse](output/analysis.png)
 
 위 화면은 주문 오류 예제와 테스트용 응답을 넣어 Windows 앱에서 렌더링했습니다. [첫 화면](output/window.png)과 [라이트 테마](output/light.png)도 볼 수 있습니다.
 
-## 시작하기
+## 실행 파일과 모델 설정
 
 1. Windows 10 2004 이상 x64가 필요합니다. Windows 11 x64와 최신 NVIDIA 드라이버를 권장합니다. 목표 장비는 RTX 4000 Ada 20GB, RAM 32GB, 여유 디스크 25GB 이상입니다. 실제 장비에서 성능과 VRAM을 측정하기 전까지 지원을 보장하지 않습니다.
-2. 릴리스 ZIP의 SHA-256을 확인하고 일반 사용자 폴더에 모두 풉니다. MyMuse.exe를 실행합니다. 시작 메뉴 바로가기가 필요하면 압축을 푼 폴더의 Install.ps1을 PowerShell에서 실행합니다. 관리자 권한은 필요 없습니다. 시험판에는 코드 서명이 없습니다.
+2. 소스에서 이미 실행했다면 3단계로 이동합니다. 빌드된 앱을 사용할 때는 릴리스 ZIP의 SHA-256을 확인하고 일반 사용자 폴더에 모두 풉니다. MyMuse.exe를 실행합니다. 시작 메뉴 바로가기가 필요하면 압축을 푼 폴더의 Install.ps1을 PowerShell에서 실행합니다. 관리자 권한은 필요 없습니다. 시험판에는 코드 서명이 없습니다.
 3. **모델 및 설정**에서 충분한 공간이 있는 폴더를 선택하고 16384로 시작합니다. **누락 파일 다운로드 및 시작**을 누르면 Meta의 텍스트 GGUF 약 15.7GB와 Windows CUDA 12.4용 엔진 ZIP 두 개 약 0.8GB를 받습니다. 이미지 옵션은 약 1.66GB, 다국어 E5는 약 488MB가 추가됩니다. 다운로드 중 중지를 누르면 다음 시도에서 서버가 지원할 경우 이어받습니다.
 4. 파일 검증 후 앱이 엔진을 시작합니다. 다음부터는 **모델 시작**만 누르거나 자동 시작을 켭니다. 메모리 부족 시 다른 GPU 앱을 닫고 8192로 낮춰 보세요. 검증에 실패한 파일은 별도 보관 후 다시 받으세요. 처음부터 오프라인 설치하려면 [고정된 파일명과 해시](Assets.cs)에 맞춰 GGUF와 원본 ZIP을 한 폴더에 복사하고 **로컬 파일 검증 및 시작**을 누르세요. E5는 onnx 하위의 두 파일을 같은 폴더 루트에 둡니다.
 
@@ -67,9 +85,10 @@ Meta Muse Glimmer 1.5 30B를 Windows PC에서 실행하는 한국어 데스크�
 
 ## 개발 및 검증
 
-Windows x64와 .NET 10 SDK에서 저장소 루트 기준으로 실행합니다.
+Windows x64와 .NET 10 SDK에서 저장소 루트 기준으로 실행합니다. `Run-MyMuse.cmd --verify-install`은 창을 띄우지 않고 소스 빌드와 시작 검사를 수행합니다. 마지막 두 줄의 배포 스크립트는 커밋 번호를 사용하므로 Git으로 복제한 저장소에서 실행합니다.
 
 ~~~powershell
+dotnet build MyMuse.sln -c Release
 dotnet restore MyMuse.csproj -r win-x64 --locked-mode
 dotnet build MyMuse.csproj -c Release -r win-x64 --no-restore -p:AnalysisMode=Recommended -warnaserror
 dotnet run --project tests/Smoke.csproj -c Release -r win-x64

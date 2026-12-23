@@ -17,4 +17,6 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet restore MyMuse.csproj -r win-x64 --locked-mode
       - run: dotnet build MyMuse.csproj -c Release -r win-x64 --no-restore -p:AnalysisMode=Recommended -warnaserror
-      - run: dotnet run --project tests/Smoke.csproj -c Release -r win-x64
+      - run: dotnet build MyMuse.sln -c Release -warnaserror
+      - run: .\Run-MyMuse.cmd --verify-install
+      - run: dotnet run --project tests/Smoke.csproj -c Release -r win-x64 --no-build
