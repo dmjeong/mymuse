@@ -155,7 +155,7 @@ public partial class MainWindow
         buttons.Children.Add(Btn("선택 영역 적용 및 다시 읽기", () => { crop = true; win.Close(); }, true));
         panel.Children.Add(buttons);
         panel.Children.Add(Label($"현재 첨부 · {image.Size}   /   {PixelAnalysis.Describe(pictures, index)}"));
-        panel.Children.Add(Label($"인식 문자 · {image.Language}    오인식된 부분은 직접 고칠 수 있습니다."));
+        panel.Children.Add(Label($"{image.TextOrigin} · {image.Language}    잘못 읽힌 부분은 직접 고칠 수 있습니다."));
         var ocr = new TextBox
         {
             Text = image.Ocr,
@@ -169,7 +169,7 @@ public partial class MainWindow
         var tools = new WrapPanel();
         tools.Children.Add(Btn("문자 수정 저장", () =>
         {
-            pictures[index] = image with { Ocr = ocr.Text.Trim(), Language = "사용자 확인" };
+            pictures[index] = image with { Ocr = ocr.Text.Trim(), Language = ScreenImage.Edited };
             RenderAttachments();
             win.Close();
         }));

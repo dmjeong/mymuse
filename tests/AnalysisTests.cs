@@ -28,17 +28,23 @@ partial class Program
         return root;
     }
 
-    sealed class ReviewModel : IInference
+    sealed class ReviewModel(Func<int, string, (string Text, TurnState State)>? generate = null) : IInference
     {
         public List<string> Batches { get; } = [];
+        public List<int> Limits { get; } = [];
         public Task<int> CountTokens(List<Turn> turns, CancellationToken ct, bool deep = false) => Task.FromResult(turns.Sum(t => t.content.Length));
         public Task<TurnState> Stream(List<Turn> turns, IReadOnlyList<string>? images, Action<string> receive, CancellationToken ct, int limit = 2048, bool deep = false)
         {
             ct.ThrowIfCancellationRequested();
             var body = turns[^1].content;
             Batches.Add(body);
-            receive("검토 결과 " + Regex.Match(body, @"\[\d+\]").Value);
-            return Task.FromResult(TurnState.Complete);
+            Limits.Add(limit);
+            string id = Regex.Match(body, @"\[\d+\]").Value;
+            if (images != null || deep || !turns[0].content.Contains(id) || turns.Sum(t => t.content.Length) + limit + 128 > 8192)
+                throw new Exception("invalid review budget, IDs or image placement");
+            var (text, state) = generate?.Invoke(Batches.Count, id) ?? ("검토 결과 " + id, TurnState.Complete);
+            receive(text);
+            return Task.FromResult(state);
         }
     }
 
@@ -120,6 +126,10 @@ partial class Program
         Assert(Rejects<IOException>(() => ScreenImage.Read(Path.Combine(root, "src", "format.py"))), "non-image refused");
         var model = new ReviewModel();
         var options = new Options(root, 16384, Vision: true);
+        var pixels = await AnalysisPlan.Build(model, options, AnalysisPlan.ScreenQuestion, null,
+            [crop with { Ocr = "", Language = "Windows OCR 사용 불가" }], [], false, false, _ => { }, default);
+        Assert(pixels.Images.Single() == crop.DataUrl && pixels.Prompt.Last().content.Contains("#FF0000") &&
+            !pixels.Prompt.Last().content.Contains("OCR") && pixels.Coverage.Contains("직접 분석"), "text-free photo reaches vision model without OCR");
         var plan = await AnalysisPlan.Build(model, options, "오류를 추적해 줘", code,
             [first, screens[1] with { Ocr = "OrderService.cs:42" }], [], true, false, _ => { }, default);
         var text = plan.Prompt.Last().content;
@@ -138,7 +148,10 @@ partial class Program
         var onlyText = await AnalysisPlan.Build(model, options with { Vision = false }, "read", null,
             [first with { Ocr = "ERROR 404" }], [], false, false, _ => { }, default);
         Assert(onlyText.Images.Length == 0 && onlyText.Coverage.Contains("OCR") && onlyText.Prompt.Last().content.Contains("ERROR 404") &&
-            !onlyText.Prompt.Last().content.Contains("#FF0000"), "explicit text-only OCR mode");
+            onlyText.Prompt.Last().content.Contains("Windows 자동 OCR") && !onlyText.Prompt.Last().content.Contains("#FF0000"), "explicit text-only OCR mode");
+        var edited = await AnalysisPlan.Build(model, options, "read", null,
+            [first with { Ocr = "edited", Language = ScreenImage.Edited }], [], false, false, _ => { }, default);
+        Assert(edited.Prompt.Last().content.Contains("직접 수정한 문자") && !edited.Prompt.Last().content.Contains("Windows 자동 OCR"), "edited OCR is distinct from automatic OCR");
         try
         {
             await AnalysisPlan.Build(model, options with { Vision = false }, "q", null, [first with { Ocr = "" }], [], false, false, _ => { }, default);
@@ -156,5 +169,6 @@ partial class Program
         var full = await AnalysisPlan.Build(model, options with { Context = 8192 }, "review", large, [], [], false, true, _ => { }, default);
         Assert(model.Batches.Count > 1 && model.Batches.Any(b => b.Contains("fn_599")) && full.Coverage.Contains("분할 검토") &&
             full.Evidence.Sources.Count == large.Blocks.Count, "complete project review reaches last function");
+        await CheckReviewRecovery(large, options with { Context = 8192 }, first);
     }
 }

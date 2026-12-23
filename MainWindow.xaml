@@ -266,7 +266,10 @@
        <Border Name="Attachments" Visibility="Collapsed">
         <StackPanel>
          <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="73"><WrapPanel Name="AttachmentList"/></ScrollViewer>
-         <TextBlock Name="ImageMode" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Margin="4,1" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Gold}" FontSize="11.5"/>
+         <DockPanel>
+          <Button Name="EnableVision" DockPanel.Dock="Right" Visibility="Collapsed" Content="이미지 분석 켜기" Click="Settings" ToolTip="이미지 입력을 선택한 상태로 모델 설정 열기 · 인코더 약 1.66GB" Padding="6,3" FontSize="12" Foreground="{DynamicResource Accent}"/>
+          <TextBlock Name="ImageMode" VerticalAlignment="Center" Margin="4,1" TextWrapping="Wrap" FontSize="12"/>
+         </DockPanel>
         </StackPanel>
        </Border>
        <Grid Margin="4,6,4,4">

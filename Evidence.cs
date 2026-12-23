@@ -6,6 +6,16 @@ public sealed class Evidence
     readonly Dictionary<string, byte[]> fingerprints = new(StringComparer.OrdinalIgnoreCase);
     public List<Passage> Sources { get; private set; } = [];
     public HashSet<int> Cited { get; } = [];
+    HashSet<int>? reviewSources;
+    bool partialReview;
+
+    internal void SetReviewSources(IEnumerable<int> ids, bool partial)
+    {
+        // Keep the original numbering for navigation, but only accept IDs shown to the final model.
+        reviewSources = ids.ToHashSet();
+        partialReview = partial;
+    }
+
     public string PathFor(Passage p) => paths[p.Source];
     readonly string[] paths;
     Evidence(string[] paths) => this.paths = paths.ToArray();
@@ -133,7 +143,10 @@ public sealed class Evidence
         var parsed = Parse(answer, 1, Sources.Count);
         Cited.Clear();
         Cited.UnionWith(parsed.ids);
+        if (reviewSources != null && Cited.RemoveWhere(id => !reviewSources.Contains(id)) > 0)
+            parsed.invalid = true;
         if (state == TurnState.Complete && (parsed.invalid || Cited.Count == 0)) state = TurnState.InvalidReference;
+        if (state == TurnState.Complete && partialReview) state = TurnState.PartialReview;
         var note = Cited.Count == 0 ? "일치하는 인용 번호가 없습니다." :
             "원문 위치 · 번호만 확인됨\n" + string.Join("\n", Cited.Order().Select(i => $"[{i}] {Sources[i - 1].FileName}   {Sources[i - 1].Location}"));
         if (parsed.invalid) note = "범위를 벗어난 인용이 있습니다. 원문을 확인하세요.\n" + note;

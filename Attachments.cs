@@ -16,31 +16,35 @@ public partial class MainWindow
 
     string Suggested() => (codeIndex != null, pictures.Count > 0) switch
     {
-        (true, true) => AnalysisPlan.DebugQuestion,
+        (true, true) => options.Vision ? AnalysisPlan.DebugQuestion : "인식된 문구와 코드를 대조해 원인과 확인 방법을 알려 줘.",
         (true, false) => AnalysisPlan.CodeQuestion,
-        (false, true) => AnalysisPlan.ScreenQuestion,
+        (false, true) => options.Vision ? AnalysisPlan.ScreenQuestion : "이미지에서 인식된 글자의 핵심 내용을 요약해 줘. 여러 장이면 문구 차이도 비교해 줘.",
         _ => "첨부 문서의 핵심을 요약하고 근거를 표시해 줘."
     };
 
     void SetHint()
     {
         bool code = codeIndex != null, image = pictures.Count > 0;
-        string heading = (code, image) switch
+        bool textOnly = image && !options.Vision;
+        WelcomeTitle.Text = (code, image) switch
         {
+            (true, true) when textOnly => "코드와 인식 문구를 대조합니다",
+            (false, true) when textOnly => "이미지에서 읽은 글자를 분석합니다",
             (true, true) => "코드와 화면을 함께 분석합니다",
             (true, false) => "어떤 코드를 살펴볼까요?",
-            (false, true) => "화면에서 무엇을 찾을까요?",
+            (false, true) => "이미지에서 무엇을 찾을까요?",
             _ => "무엇을 분석할까요?"
         };
-        WelcomeTitle.Text = heading;
         ModelSetup.Visibility = ShowIf(!engine.Ready);
-        Diagnose.Content = code ? "문제 원인 찾기" : image ? "화면 분석" : "문서 요약";
+        Diagnose.Content = code ? "문제 원인 찾기" : textOnly ? "문구 요약" : image ? "이미지 분석" : "문서 요약";
         AnalysisStarters.Visibility = ShowIf(HasAttachments);
-        Explain.Visibility = Compare.Visibility = ShowIf(code || image);
+        Explain.Visibility = ShowIf(code || image);
+        Compare.Visibility = ShowIf(code || (image && options.Vision));
         Explain.Content = code ? "동작 설명" : "문자 추출";
         Compare.Content = code ? "수정안 제시" : pictures.Count > 1 ? "화면 비교" : "배치 분석";
-        Hint.Text = code || image
-            ? "코드와 화면을 확인한 뒤 아래 질문을 선택하거나 직접 입력하세요."
+        Hint.Text = textOnly ? "Windows가 자동으로 글자를 읽습니다. 사진 속 대상이나 화면 배치를 보려면 아래에서 이미지 분석을 켜세요."
+            : image && !code ? "대상, 색상, 배치나 이미지 간 차이를 질문하세요. 글자가 없어도 분석할 수 있습니다."
+            : code ? "아래 질문을 선택하거나 확인할 파일과 함수를 직접 입력하세요."
             : docs.Length > 0 ? "문서에 관해 질문하거나 전체 요약을 선택하세요."
             : engine.Ready ? "코드와 스크린샷을 함께 넣으면 관련 위치를 찾을 수 있습니다." : "모델 및 설정에서 로컬 파일을 준비하세요.";
     }
@@ -86,7 +90,12 @@ public partial class MainWindow
         ClearButton.Visibility = ShowIf(HasAttachments);
         AnalysisModes.Visibility = Visibility.Collapsed;
         ReviewAll.Visibility = codeIndex == null ? Visibility.Collapsed : Visibility.Visible;
-        ImageMode.Text = pictures.Count == 0 ? "" : options.Vision ? "이미지 + OCR" : "OCR 문자만 · 화면 분석은 모델 설정에서 켜세요";
+        EnableVision.Visibility = ShowIf(pictures.Count > 0 && !options.Vision);
+        string origin = string.Join(" · ", pictures.Where(p => !string.IsNullOrWhiteSpace(p.Ocr)).Select(p => p.TextOrigin).Distinct());
+        ImageMode.Text = options.Vision ? "이미지 직접 분석" + (origin.Length > 0 ? " · " + origin + " 보조" : "")
+            : pictures.Any(p => string.IsNullOrWhiteSpace(p.Ocr)) ? "글자만 전달 · 일부 이미지에서 글자를 읽지 못했습니다"
+            : origin + " · 글자만 전달";
+        ImageMode.SetResourceReference(ForegroundProperty, options.Vision ? "Green" : "Gold");
         ImageMode.Visibility = ShowIf(pictures.Count > 0);
         if (codeIndex == null) ReviewAll.IsChecked = false;
         ModeChanged(this, null!);

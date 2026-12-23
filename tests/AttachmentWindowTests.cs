@@ -20,6 +20,16 @@ partial class Program
         }
     }
 
+    sealed class PartialModel : IInference
+    {
+        public Task<int> CountTokens(List<Turn> turns, CancellationToken ct, bool deep = false) => Task.FromResult(turns.Sum(t => t.content.Length));
+        public Task<TurnState> Stream(List<Turn> turns, IReadOnlyList<string>? images, Action<string> receive, CancellationToken ct, int limit = 2048, bool deep = false)
+        {
+            receive(images == null ? "invalid [99999]" : "일부를 확인했습니다. [1]\n~~~cpp\nbroken();\n~~~");
+            return Task.FromResult(TurnState.Complete);
+        }
+    }
+
     static void AttachmentWindowTests(string dir, ScreenImage[] screens)
     {
         string home = Directory.CreateDirectory(Path.Combine(dir, "ui-mixed")).FullName;
@@ -43,8 +53,31 @@ partial class Program
             {
                 try
                 {
+                    string textHome = Directory.CreateDirectory(Path.Combine(dir, "ui-text-only")).FullName;
+                    using (var textOnly = new MainWindow(textHome))
+                    {
+                        await textOnly.AddFiles([pictures[0]]);
+                        Assert(textOnly.EnableVision.Visibility == Visibility.Visible && textOnly.ImageMode.Text.Contains("글자만 전달") &&
+                            textOnly.Compare.Visibility == Visibility.Collapsed, "default attachment UI distinguishes OCR and offers direct image setup");
+                        await Snapshot(textOnly, Path.Combine(dir, "ocr-only.png"), 1120, 770);
+                        textOnly.ClearButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        string path = Path.Combine(textHome, "long.cpp");
+                        File.WriteAllLines(path, Enumerable.Range(0, 800).Select(i => $"int fn_{i}() {{ return {i}; }}"));
+                        await textOnly.AddFiles([path]);
+                        textOnly.ReviewAll.IsChecked = true;
+                        await textOnly.Answer(new PartialModel(), "review", _ => false, default);
+                        var saved = new History(Path.Combine(textHome, "history.db"));
+                        var stored = saved.Load(saved.ListTitles().Single().Id).Turns.Last();
+                        var result = textOnly.Log.Children.OfType<StackPanel>().Last();
+                        Assert(stored.State == TurnState.PartialReview && Conversation.Draft(stored) == null &&
+                            textOnly.Log.Children.OfType<TextBlock>().Any(b => b.Text.Contains("부분 검토")) &&
+                            result.Children.OfType<WrapPanel>().Any() && !result.Children.OfType<Button>().Any(),
+                            "WPF partial review warns, preserves source links and never offers a patch, including after reload");
+                    }
                     await ui.AddFiles([source, pictures[0]]);
                     await ui.AddFiles([pictures[1]]);
+                    Assert(ui.EnableVision.Visibility == Visibility.Collapsed && ui.ImageMode.Text.Contains("이미지 직접 분석"),
+                        "vision attachment UI identifies actual pixel input");
                     var bar = (WrapPanel)ui.FindName("AttachmentList");
                     Assert(bar.Children.Count == 3 && ((TextBlock)ui.FindName("Files")).Text.Contains("2장"), "WPF adding an image retains code and previous image");
                     ((CheckBox)ui.FindName("HighEffort")).IsChecked = true;

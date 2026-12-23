@@ -15,6 +15,8 @@ internal sealed record ScreenImage(string Name, BitmapSource Original, Int32Rect
     internal const int ImageBudget = 1024 + 96;
     internal const string Filter = "*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff";
     public bool IsCropped => Region.Width != Original.PixelWidth || Region.Height != Original.PixelHeight;
+    internal const string Edited = "사용자 확인";
+    internal string TextOrigin => Language == Edited ? "직접 수정한 문자" : "Windows 자동 OCR";
     public string Size => $"{Region.Width}×{Region.Height}" + (IsCropped ? " · 선택 영역" : "");
     public static bool Supports(string path) => Filter.Split(';').Any(x => path.EndsWith(x[1..], StringComparison.OrdinalIgnoreCase));
     static void Check(BitmapSource source)

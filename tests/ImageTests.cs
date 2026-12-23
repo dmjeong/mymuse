@@ -42,6 +42,12 @@ partial class Program
         var ct = timeout.Token;
         await engine.Start(exe, model, new(folder, 8192, Vision: true, Cpu: true), ct, projector);
         Assert(engine.Ready, "vision projector initialized");
+        var crop = await ScreenImage.Create("plain.png", screens[0].Original, new Int32Rect(0, 200, 800, 200), ct);
+        var color = new StringBuilder();
+        var direct = await engine.Stream([new("user", "What color is this image? Answer in one word.")],
+            [crop.DataUrl], s => color.Append(s), ct, 30);
+        Console.WriteLine($"PIXELS {direct} {color}");
+        Assert(color.Length > 0 && direct is TurnState.Complete or TurnState.Truncated, "live text-free image without OCR or measurements");
         foreach (int n in new[] { 1, 2 })
         {
             var response = new StringBuilder();

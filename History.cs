@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace MyMuse;
 
-public enum TurnState { Legacy, Complete, Truncated, Cancelled, Interrupted, InvalidReference }
+public enum TurnState { Legacy, Complete, Truncated, Cancelled, Interrupted, InvalidReference, PartialReview }
 
 public record Turn(string role, string content, TurnState State = TurnState.Legacy,
     string? Scope = null, string? Note = null);

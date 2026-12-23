@@ -120,7 +120,7 @@ public partial class MainWindow
 
     void PresentResult(Turn answer)
     {
-        if (answer.State != TurnState.Complete || Log.Children[^1] is not TextBox text) return;
+        if (answer.State is not (TurnState.Complete or TurnState.PartialReview) || Log.Children[^1] is not TextBox text) return;
         var draft = Conversation.Draft(answer, out var fragment);
         var locations = references == null ? [] : LinkedLines(answer.content, references);
         int startIndex = Log.Children.IndexOf(text);
@@ -144,6 +144,12 @@ public partial class MainWindow
         {
             Log.Children.RemoveAt(startIndex);
             Log.Children.Insert(startIndex, Formatted(text.Text, locations));
+        }
+        if (answer.State == TurnState.PartialReview)
+        {
+            var warning = Label("⚠ " + Conversation.Label(answer.State) + "\n이 답변으로는 파일을 변경할 수 없습니다.");
+            warning.SetResourceReference(ForegroundProperty, "Gold");
+            Log.Children.Insert(startIndex, warning);
         }
         if (answer.Note is { Length: > 0 } note)
         {

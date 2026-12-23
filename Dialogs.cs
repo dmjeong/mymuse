@@ -33,7 +33,7 @@ public partial class MainWindow
         var win = Dialog("모델 및 설정", panel);
         var folder = new TextBox { Text = options.Folder, Padding = new Thickness(6), Margin = new Thickness(4) };
         var size = new ComboBox { ItemsSource = new[] { 8192, 16384, 32768 }, SelectedItem = options.Context, Margin = new Thickness(4), Padding = new Thickness(6) };
-        var vision = new CheckBox { Content = "이미지 입력 사용   (+1.66 GB, 이미지 인코더는 CPU 사용)", IsChecked = options.Vision };
+        var vision = new CheckBox { Content = "이미지 입력 사용   (+1.66 GB, 이미지 인코더는 CPU 사용)", IsChecked = options.Vision || sender == EnableVision };
         var auto = new CheckBox { Content = "다음 실행부터 모델 자동 시작", IsChecked = options.Auto };
         var cpu = new CheckBox { Content = "CPU 전용 추론 (느림)", IsChecked = options.Cpu };
         bool download = false;
@@ -42,7 +42,9 @@ public partial class MainWindow
         panel.Children.Add(Btn("폴더 선택", () => { var d = new OpenFolderDialog(); if (d.ShowDialog() == true) folder.Text = d.FolderName; }));
         panel.Children.Add(Label("문맥 길이 (토큰)")); panel.Children.Add(size);
         var semantic = new CheckBox { Content = "다국어 E5 의미 검색 (+488 MB, CPU)", IsChecked = options.Semantic };
-        panel.Children.Add(vision); panel.Children.Add(semantic); panel.Children.Add(cpu); panel.Children.Add(auto);
+        panel.Children.Add(vision);
+        panel.Children.Add(Label("켜면 모델이 사진과 화면을 직접 봅니다. 끄면 Windows가 자동으로 읽은 글자만 전달합니다."));
+        panel.Children.Add(semantic); panel.Children.Add(cpu); panel.Children.Add(auto);
         panel.Children.Add(Label("공식 모델과 CUDA 엔진 ZIP을 같은 폴더에 두면 인터넷 없이 시작합니다. 다운로드는 Hugging Face와 GitHub에서 진행합니다. 여유 공간 25 GB 이상 권장.\n" + string.Join("\n", Assets.Hashes.Keys)));
         panel.Children.Add(Label("시작에 성공하면 설정이 저장됩니다."));
         void Accept(bool fetch)

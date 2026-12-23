@@ -19,6 +19,7 @@ public static class Conversation
         TurnState.Truncated => "출력 한도로 잘림",
         TurnState.Cancelled => "사용자가 중지함",
         TurnState.InvalidReference => "인용 번호 누락 또는 오류",
+        TurnState.PartialReview => "부분 검토 · 일부 구간은 원문 발췌",
         TurnState.Legacy => "이전 버전 기록 · 완료 여부 미확인",
         _ => "응답 중단"
     };
