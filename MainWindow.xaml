@@ -199,6 +199,7 @@
         <Button Style="{StaticResource Icon}" Click="PrevImage" ToolTip="이전 이미지" AutomationProperties.Name="이전 이미지" Name="PrevPic"><local:Glyph Symbol="left"/></Button>
         <Button Style="{StaticResource Icon}" Click="NextImage" ToolTip="다음 이미지" AutomationProperties.Name="다음 이미지" Name="NextPic"><local:Glyph Symbol="next"/></Button>
         <Button Style="{StaticResource Icon}" Click="SideBySide" ToolTip="두 이미지 나란히 비교" AutomationProperties.Name="두 이미지 나란히 비교" Name="PairButton"><local:Glyph Symbol="compare"/></Button>
+        <Button Click="OpenInspection" Name="InspectionButton" ToolTip="현재 이미지에서 C++ OpenCV 검사 실행 및 자동 개선" Content="OpenCV 검사" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" FontSize="12" Padding="7,5"/>
         <Button Click="InspectActive" Name="CropButton" ToolTip="분석 영역 선택 및 인식 문자 수정" FontSize="12"><StackPanel Orientation="Horizontal"><local:Glyph Symbol="text"/><TextBlock Text="영역 · OCR" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
         <Button Style="{StaticResource Icon}" Click="ZoomPicture" ToolTip="이미지 확대" AutomationProperties.Name="이미지 확대" ><local:Glyph Symbol="expand"/></Button>
         <Button Style="{StaticResource Icon}" Click="ToggleImage" ToolTip="이미지 창 숨기기" AutomationProperties.Name="이미지 창 숨기기" ><local:Glyph Symbol="x"/></Button>

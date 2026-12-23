@@ -93,6 +93,13 @@ public partial class MainWindow
     {
         if (pictureIndex < pictures.Count && cancel == null) InspectImage(pictureIndex);
     }
+    void OpenInspection(object sender, RoutedEventArgs e)
+    {
+        if (cancel != null || pictureIndex >= pictures.Count) return;
+        var window = new InspectionWindow(this, pictures, pictureIndex, engine.Ready && options.Vision ? engine : null,
+            options.Context, Input.Text.Trim(), lifetime.Token);
+        window.ShowDialog();
+    }
     void ZoomPicture(object s, RoutedEventArgs e)
     {
         if (pictureIndex < pictures.Count) Zoom(pictures[pictureIndex]);

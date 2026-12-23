@@ -177,6 +177,7 @@ public partial class MainWindow
             new("새 대화", _ => NewChat(s,e)), new("테마 변경", _ => ToggleTheme(s,e)), new("단축키", _ => ShowHelp(s,e))
         ]);
         if (codeIndex != null) commands.Add(new("선언 및 사용 위치 검색", _ => InspectCode()));
+        if (pictures.Count > 0) commands.Add(new("OpenCV 검사 · 자동 개선", _ => OpenInspection(s, e)));
         int line = 0;
         void Filter()
         {

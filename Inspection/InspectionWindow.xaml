@@ -1,0 +1,127 @@
+<Window x:Class="MyMuse.InspectionWindow" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:local="clr-namespace:MyMuse" Title="OpenCV 검사 · MyMuse" WindowStartupLocation="CenterOwner"
+ Width="1250" Height="835" MinWidth="900" MinHeight="570" Background="{DynamicResource Main}" Foreground="{DynamicResource Text}"
+ FontFamily="Segoe UI, Malgun Gothic" FontSize="14" UseLayoutRounding="True" Closing="WindowClosing">
+ <Window.Resources>
+  <Style x:Key="InspectField" TargetType="TextBox">
+   <Setter Property="Padding" Value="9,6"/><Setter Property="Margin" Value="0,4,0,0"/>
+   <Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="Background" Value="{DynamicResource Field}"/>
+   <Setter Property="BorderBrush" Value="{DynamicResource Line}"/><Setter Property="CaretBrush" Value="{DynamicResource Accent}"/>
+   <Setter Property="MaxLength" Value="8"/>
+  </Style>
+  <Style x:Key="Small" TargetType="TextBlock">
+   <Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="{DynamicResource Quiet}"/>
+   <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="LineHeight" Value="18"/>
+  </Style>
+ </Window.Resources>
+ <Grid x:Name="LayoutGrid">
+  <Grid.RowDefinitions><RowDefinition Height="62"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <Border Background="{DynamicResource Top}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="20,0">
+   <DockPanel>
+    <Button Name="Save" Content="C++ 및 결과 저장" Style="{DynamicResource Secondary}" IsEnabled="False" Click="Export" DockPanel.Dock="Right" Padding="12,7" ToolTip="검사한 이미지와 결과, 마스크, CSV, 조건, C++ 소스를 ZIP으로 저장합니다."/>
+    <TextBlock Text="OpenCV 검사" VerticalAlignment="Center" FontSize="19" FontWeight="SemiBold" Margin="0,0,20,0"/>
+    <TextBlock Name="FileTitle" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Soft}"/>
+   </DockPanel>
+  </Border>
+  <Grid Grid.Row="1">
+   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="340"/></Grid.ColumnDefinitions>
+   <Grid Margin="18,10,18,16">
+    <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel>
+     <Button Name="Fit" Content="실제 크기" DockPanel.Dock="Right" FontSize="12" Click="ToggleZoom"/>
+     <StackPanel Orientation="Horizontal" Name="Pages">
+      <Button Name="Original" Content="원본" Click="PageClick"/>
+      <Button Name="Before" Content="초기" Click="PageClick"/>
+      <Button Name="After" Content="결과" Click="PageClick"/>
+      <Button Name="Mask" Content="마스크" Click="PageClick"/>
+      <Button Name="Trials" Content="실행 기록" Click="PageClick"/>
+      <Button Name="Source" Content="C++" Click="PageClick"/>
+     </StackPanel>
+    </DockPanel>
+    <Border Grid.Row="1" Background="{DynamicResource Side}" BorderThickness="1" BorderBrush="{DynamicResource Line}" CornerRadius="8" ClipToBounds="True">
+     <Grid>
+      <ScrollViewer Name="Viewer" Margin="6" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+       HorizontalContentAlignment="Center" VerticalContentAlignment="Center" SizeChanged="ViewerSizeChanged">
+       <Grid Name="Surface" Cursor="Cross" MouseDown="PlacePoint" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Image Name="Photo" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
+        <Canvas Name="Markers" IsHitTestVisible="False"/>
+       </Grid>
+      </ScrollViewer>
+      <TextBox Name="InspectorText" Visibility="Collapsed" IsReadOnly="True" FontFamily="Consolas, Malgun Gothic" FontSize="13" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" BorderThickness="0" Padding="12" Background="{DynamicResource Main}" Foreground="{DynamicResource Text}"/>
+     </Grid>
+    </Border>
+    <DockPanel Grid.Row="2" Margin="0,7,0,9">
+     <Button Content="표시 지우기" Name="ClearMarks" DockPanel.Dock="Right" Click="RemovePoints" FontSize="12"/>
+     <TextBlock Name="PointHint" Style="{StaticResource Small}" VerticalAlignment="Center"/>
+    </DockPanel>
+    <Grid Grid.Row="3">
+     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
+     <Border Background="{DynamicResource Pane}" CornerRadius="8" Padding="14,11">
+      <StackPanel>
+       <TextBlock Text="초기 검사" Style="{StaticResource Small}"/>
+       <TextBlock Name="InitialScore" Text="검사 대기 중" FontSize="15" Margin="0,4" FontWeight="SemiBold" TextWrapping="Wrap"/>
+       <TextBlock Name="InitialConfig" Style="{StaticResource Small}" Text="오른쪽에서 검사 방식을 선택하세요."/>
+      </StackPanel>
+     </Border>
+     <Border Grid.Column="2" Background="{DynamicResource Pane}" CornerRadius="8" Padding="14,11" BorderThickness="1" BorderBrush="{DynamicResource FocusBorder}">
+      <StackPanel>
+       <TextBlock Name="Winner" Text="선택 결과" Foreground="{DynamicResource Accent}" FontSize="12"/>
+       <TextBlock Name="FinalScore" Text="자동 개선 대기 중" FontSize="15" Margin="0,4" FontWeight="SemiBold" TextWrapping="Wrap"/>
+       <TextBlock Name="FinalConfig" Style="{StaticResource Small}" Text="여러 조건으로 검사하고 결과를 비교합니다."/>
+      </StackPanel>
+     </Border>
+    </Grid>
+   </Grid>
+   <Border Grid.Column="1" Background="{DynamicResource Top}" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0">
+    <DockPanel>
+     <StackPanel DockPanel.Dock="Bottom" Margin="18,10,18,16">
+      <Button Name="Stop" Content="중지" Style="{DynamicResource Secondary}" Click="Cancel" Visibility="Collapsed" Padding="10,9"/>
+      <Grid Name="Actions">
+       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <Button Name="Single" Content="검사 실행" Style="{DynamicResource Secondary}" Click="StartInspection" Padding="10,10"/>
+       <Button Name="Improve" Content="자동 개선" Grid.Column="2" Style="{DynamicResource Primary}" Click="StartInspection" Padding="10,10"/>
+      </Grid>
+     </StackPanel>
+     <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <StackPanel Name="SettingsPane" Margin="20,16,20,4">
+       <DockPanel>
+        <Button Content="조건 열기" DockPanel.Dock="Right" Click="Import" FontSize="12" ToolTip="저장한 recipe.json을 불러옵니다."/>
+        <TextBlock Text="검사 조건" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+       </DockPanel>
+       <Button Name="Method" HorizontalContentAlignment="Stretch" Style="{DynamicResource Secondary}" Click="SelectMethod" Margin="0,10,0,0" Padding="10,9">
+        <DockPanel><local:Glyph Symbol="down" Width="14" Height="14" DockPanel.Dock="Right"/><TextBlock Name="MethodName"/></DockPanel>
+       </Button>
+       <Button Name="ReferenceButton" HorizontalContentAlignment="Stretch" Style="{DynamicResource Secondary}" Click="SelectReference" Margin="0,7,0,0" Padding="10,8">
+        <DockPanel><local:Glyph Symbol="down" Width="14" Height="14" DockPanel.Dock="Right"/><TextBlock Name="ReferenceTitle" TextTrimming="CharacterEllipsis"/></DockPanel>
+       </Button>
+       <TextBlock Name="MethodHelp" Style="{StaticResource Small}" Margin="0,7,0,0"/>
+       <UniformGrid Columns="2" Margin="-5,0,-5,0">
+        <StackPanel Margin="5,10,5,0"><TextBlock Text="임계값" Style="{StaticResource Small}"/><TextBox Name="Threshold" Style="{StaticResource InspectField}" ToolTip="1~254"/></StackPanel>
+        <StackPanel Margin="5,10,5,0"><TextBlock Text="검사 반경 · px" Style="{StaticResource Small}"/><TextBox Name="Radius" Style="{StaticResource InspectField}" ToolTip="국소 형태 연산 또는 원형 물체 중심을 찾는 반경 1~63"/></StackPanel>
+        <StackPanel Margin="5,10,5,0"><TextBlock Text="최소 면적 · px" Style="{StaticResource Small}"/><TextBox Name="Minimum" Style="{StaticResource InspectField}"/></StackPanel>
+        <StackPanel Margin="5,10,5,0"><TextBlock Text="최대 면적 · 0 무제한" Style="{StaticResource Small}"/><TextBox Name="Maximum" Style="{StaticResource InspectField}"/></StackPanel>
+        <StackPanel Margin="5,10,5,0"><TextBlock Text="열기 · 잡음 제거" Style="{StaticResource Small}"/><TextBox Name="Opening" Style="{StaticResource InspectField}" ToolTip="작은 점을 제거하는 반경 0~12"/></StackPanel>
+        <StackPanel Margin="5,10,5,0"><TextBlock Text="닫기 · 틈 연결" Style="{StaticResource Small}"/><TextBox Name="ClosingRadius" Style="{StaticResource InspectField}" ToolTip="좁은 틈을 연결하는 반경 0~6"/></StackPanel>
+       </UniformGrid>
+       <Border Height="1" Background="{DynamicResource Line}" Margin="0,18,0,14"/>
+       <TextBlock Text="개선 기준" FontSize="16" FontWeight="SemiBold"/>
+       <DockPanel Margin="0,10,0,7">
+        <TextBox Name="Count" Width="95" DockPanel.Dock="Right" Style="{StaticResource InspectField}" TextChanged="GoalChanged" ToolTip="빈칸은 목표 없음, 0은 검출할 대상 없음"/>
+        <TextBlock Text="목표 개수  (선택)" VerticalAlignment="Center" Foreground="{DynamicResource Soft}"/>
+       </DockPanel>
+       <TextBlock Name="GoalHelp" Style="{StaticResource Small}"/>
+       <Border Height="1" Background="{DynamicResource Line}" Margin="0,16,0,11"/>
+       <CheckBox Name="UseAdvisor" Content="Glimmer로 조건 제안 및 재검토" Margin="0,4" Checked="AdvisorChanged" Unchecked="AdvisorChanged"/>
+       <TextBox Name="Instruction" AcceptsReturn="True" TextWrapping="Wrap" Height="60" VerticalScrollBarVisibility="Auto" Style="{StaticResource InspectField}" MaxLength="700"/>
+       <TextBlock Name="AdvisorHint" Style="{StaticResource Small}" Margin="0,6,0,0"/>
+      </StackPanel>
+     </ScrollViewer>
+    </DockPanel>
+   </Border>
+  </Grid>
+  <Border Grid.Row="2" Background="{DynamicResource Pane}" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Line}" Padding="17,8">
+   <TextBlock Name="Status" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Soft}"/>
+  </Border>
+ </Grid>
+</Window>

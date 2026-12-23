@@ -34,10 +34,10 @@ internal sealed record ScreenImage(string Name, BitmapSource Original, Int32Rect
         return fitted;
     }
 
-    internal static BitmapSource Snapshot(BitmapSource input)
+    internal static BitmapSource Snapshot(BitmapSource bitmap)
     {
-        Check(input);
-        var bitmap = Fit(input, 4096);
+        // Keep 1:1 coordinates for OpenCV and ROI export. Only the model and OCR get smaller copies.
+        Check(bitmap);
         var converted = new FormatConvertedBitmap(bitmap, PixelFormats.Pbgra32, null, 0);
         int stride = bitmap.PixelWidth * 4;
         byte[] pixels = new byte[stride * bitmap.PixelHeight];

@@ -94,13 +94,25 @@ public sealed class Engine : IInference, IDisposable
         tokens.EnsureSuccessStatusCode();
         return (await tokens.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("tokens").GetArrayLength();
     }
-    public async Task<TurnState> Stream(List<Turn> turns, IReadOnlyList<string>? images, Action<string> receive, CancellationToken ct, int limit = 2048, bool deep = false)
+    public Task<TurnState> Stream(List<Turn> turns, IReadOnlyList<string>? images, Action<string> receive, CancellationToken ct, int limit = 2048, bool deep = false)
+        => Generate(turns, images, receive, limit, deep, null, ct);
+
+    public Task<TurnState> StreamJson(List<Turn> turns, IReadOnlyList<string> images, Action<string> receive,
+        int limit, JsonElement schema, CancellationToken ct) => Generate(turns, images, receive, limit, false, schema, ct);
+
+    async Task<TurnState> Generate(List<Turn> turns, IReadOnlyList<string>? images, Action<string> receive, int limit, bool deep, JsonElement? schema, CancellationToken ct)
     {
         Speed = 0;
         var messages = FormatMessages(turns, images);
+        var data = new Dictionary<string, object>
+        {
+            ["model"] = "glimmer", ["messages"] = messages, ["stream"] = true, ["max_tokens"] = limit,
+            ["temperature"] = schema == null ? 1.0 : .25, ["top_p"] = .95, ["top_k"] = 64, ["chat_template_kwargs"] = TemplateOptions(deep)
+        };
+        if (schema != null) data["response_format"] = new { type = "json_object", schema };
         using var request = new HttpRequestMessage(HttpMethod.Post, "v1/chat/completions")
         {
-            Content = JsonContent.Create(new { model = "glimmer", messages, stream = true, max_tokens = limit, temperature = 1.0, top_p = .95, top_k = 64, chat_template_kwargs = TemplateOptions(deep) })
+            Content = JsonContent.Create(data)
         };
         using var response = await api!.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         if (!response.IsSuccessStatusCode) throw new IOException($"추론 오류 {(int)response.StatusCode} • 입력 길이와 모델 설정을 확인하세요.");

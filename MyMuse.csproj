@@ -9,6 +9,9 @@
 </PropertyGroup>
 <ItemGroup>
 <InternalsVisibleTo Include="Smoke"/>
+<Content Include="native\win-x64\MyMuse.Inspect.exe;native\licenses\*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+<EmbeddedResource Include="native\inspection.hpp" LogicalName="MyMuse.inspection.hpp"/>
+<EmbeddedResource Include="native\worker.sha256" LogicalName="MyMuse.worker.sha256"/>
 <PackageReference Include="AvalonEdit" Version="6.3.1.120"/>
 <PackageReference Include="DiffPlex" Version="1.9.0"/>
 <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0"/>

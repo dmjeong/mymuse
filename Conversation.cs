@@ -5,6 +5,8 @@ public interface IInference
 {
     Task<int> CountTokens(List<Turn> turns, CancellationToken ct, bool deep = false);
     Task<TurnState> Stream(List<Turn> turns, IReadOnlyList<string>? images, Action<string> receive, CancellationToken ct, int limit = 2048, bool deep = false);
+    Task<TurnState> StreamJson(List<Turn> turns, IReadOnlyList<string> images, Action<string> receive,
+        int limit, JsonElement schema, CancellationToken ct) => Stream(turns, images, receive, ct, limit);
 }
 
 public static class Conversation

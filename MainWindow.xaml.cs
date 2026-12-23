@@ -110,7 +110,7 @@ public partial class MainWindow : Window, IDisposable
     void Busy(bool busy)
     {
         Power.IsEnabled = Side.IsEnabled = Attachments.IsEnabled = Tools.IsEnabled = Input.IsEnabled = Starters.IsEnabled = AnalysisStarters.IsEnabled = !busy;
-        ReviewBar.IsEnabled = AnalysisModes.IsEnabled = CropButton.IsEnabled = ModelSetup.IsEnabled = !busy;
+        ReviewBar.IsEnabled = AnalysisModes.IsEnabled = CropButton.IsEnabled = InspectionButton.IsEnabled = ModelSetup.IsEnabled = !busy;
         OpenProject.IsEnabled = CommandSearch.IsEnabled = ResultActions.IsEnabled = ChatActions.IsEnabled = AskCode.IsEnabled = !busy;
         if (busy) ShowAgent();
         Send.Content = new Glyph { Symbol = busy ? "stop" : "up" };

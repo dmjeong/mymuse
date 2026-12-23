@@ -11,6 +11,8 @@ partial class Program
     static void Main(string[] args)
     {
         if (args is ["--ocr"]) { OcrChecks(); return; }
+        if (args is ["--inspect"]) { InspectionTests().GetAwaiter().GetResult(); return; }
+        if (args is ["--inspect-photo", var fileName, var output]) { PhotoTest(fileName, output).GetAwaiter().GetResult(); return; }
         var dir = Directory.CreateTempSubdirectory("MuseTest-").FullName;
         ScreenImage[] screens = [CreateScreen(dir, false), CreateScreen(dir, true)];
         foreach (var screen in screens) Console.WriteLine($"OCR {screen.Language} {screen.Ocr}");
@@ -49,6 +51,7 @@ partial class Program
         FileTests(dir);
         Task.Run(async () =>
         {
+            await InspectionTests();
             await AnalysisTests(dir, screens);
             await StreamTests();
             await DocumentTests(dir, args.FirstOrDefault());

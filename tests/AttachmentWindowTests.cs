@@ -78,6 +78,7 @@ partial class Program
                     await ui.AddFiles([pictures[1]]);
                     Assert(ui.EnableVision.Visibility == Visibility.Collapsed && ui.ImageMode.Text.Contains("이미지 직접 분석"),
                         "vision attachment UI identifies actual pixel input");
+                    await InspectionWindowTest(ui, dir);
                     var bar = (WrapPanel)ui.FindName("AttachmentList");
                     Assert(bar.Children.Count == 3 && ((TextBlock)ui.FindName("Files")).Text.Contains("2장"), "WPF adding an image retains code and previous image");
                     ((CheckBox)ui.FindName("HighEffort")).IsChecked = true;

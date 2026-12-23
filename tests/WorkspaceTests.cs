@@ -40,7 +40,7 @@ partial class Program
         }
     }
 
-    static async Task Snapshot(MainWindow ui, string path, int width = 1440, int height = 900)
+    static async Task Snapshot(Window ui, string path, int width = 1440, int height = 900)
     {
         var grid = (Grid)ui.Content;
         grid.Background = ui.Background;

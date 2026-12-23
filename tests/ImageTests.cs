@@ -66,6 +66,11 @@ partial class Program
         var state = await engine.Stream(review.Prompt, review.Images, s => mixed.Append(s), ct, 320);
         Console.WriteLine($"MIXED {state} {mixed}");
         Assert(mixed.Length > 0 && review.Prompt.Last().content.Contains("OrderService") && review.Images.Length == 2, "live mixed code and images request");
+        var assisted = await InspectionSearch.Run(TestFrame(), null, Recipe.Default, new(3, []), true,
+            new(engine, 8192, "Find the three marks on a gray background."), _ => { }, ct);
+        foreach (var line in assisted.History.Where(s => s.Contains("Glimmer"))) Console.WriteLine("INSPECT " + line);
+        Assert(assisted.Best.Result.Regions.Length == 3 && assisted.History.Any(s => s.Contains("Glimmer") && !s.Contains("적용할 수 없어")),
+            "live vision model proposes structured parameters and OpenCV evaluates the result");
         var text = new StringBuilder();
         await engine.Stream([new("user", "Describe a tree.")], null, s => text.Append(s), ct, 12);
         Assert(text.Length > 0, "return to text chat after vision");
