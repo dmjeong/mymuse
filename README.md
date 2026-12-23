@@ -6,11 +6,17 @@ Meta Muse Glimmer 1.5 30B를 Windows PC에서 실행하는 한국어 데스크�
 
 1. 다른 Windows x64 PC에서 저장소에 접근할 수 있는 GitHub 계정으로 로그인합니다. **main → Code → Download ZIP**을 누르거나 [최신 소스 ZIP](https://github.com/dmjeong/mymuse/archive/refs/heads/main.zip)을 받으세요.
 2. 압축을 **모두 풀고** `mymuse-main` 폴더에서 **Run-MyMuse.cmd**를 더블클릭합니다. Git과 Visual Studio는 설치하지 않아도 됩니다.
-3. .NET 10 SDK가 없으면 **Y**를 눌러 Microsoft 공식 SDK를 받습니다. 약 304 MB를 내려받아 SHA-512를 확인한 뒤 `%LOCALAPPDATA%\MyMuse\tools`에 풉니다. 관리자 권한 없이 현재 사용자만 사용합니다.
+3. 설치된 .NET 10 이상 SDK를 자동으로 사용합니다. 호환 SDK를 찾지 못할 때만 **Y**를 눌러 Microsoft 공식 .NET 10 SDK를 받습니다. 약 304 MB를 내려받아 SHA-512를 확인한 뒤 `%LOCALAPPDATA%\MyMuse\tools`에 풉니다. 관리자 권한 없이 현재 사용자만 사용합니다.
 4. NuGet 패키지를 복원하고 앱을 빌드하는 동안 창을 열어 두세요. 완료되면 MyMuse가 열립니다. 다음 실행 때도 같은 `Run-MyMuse.cmd`를 사용합니다. 폴더에 쓰기 권한이 있어야 합니다.
 5. 코드 탐색과 Windows OCR은 바로 쓸 수 있습니다. AI 답변을 받으려면 아래 **모델 및 설정** 안내를 따르세요. SDK와 모델은 별도입니다.
 
 처음에는 인터넷 연결이 필요합니다. 이전 ZIP에 실행 스크립트가 없다면 위의 **최신 소스 ZIP**을 새로 받으세요. 회사 PC에서 다운로드가 제한되면 [.NET 10 SDK Windows x64](https://dotnet.microsoft.com/ko-kr/download/dotnet/10.0)를 먼저 설치한 후 다시 실행할 수 있습니다.
+
+### SDK 버전 오류가 표시될 때
+
+앱의 대상은 .NET 10입니다. 프로젝트에서 빌드용 SDK 버전을 고정하지 않습니다. .NET 11 SDK만 있는 PC에서도 `Run-MyMuse.cmd`를 사용할 수 있습니다. .NET 10 데스크톱 런타임이 없으면 스크립트가 앱 폴더에 해당 런타임을 함께 빌드합니다.
+
+이전 ZIP에 포함된 `global.json`이 남아 있으면 Visual Studio를 닫고 최신 ZIP을 **새 폴더**에 푸세요. 기존 작업을 유지하려면 `MyMuse.sln` 바로 옆의 이전 MyMuse 배포본에서 온 `global.json`만 지운 뒤 다시 여세요. 계속 오류가 나면 해당 폴더에서 `dotnet --info`와 `dotnet --list-sdks`로 선택된 SDK와 설치 목록을 확인하세요. [SDK 선택 규칙](https://learn.microsoft.com/ko-kr/dotnet/core/tools/global-json)에 따라 상위 폴더의 설정도 적용될 수 있습니다.
 
 ### Visual Studio에서 직접 실행하기
 

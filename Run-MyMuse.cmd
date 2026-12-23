@@ -4,16 +4,21 @@ chcp 65001 >nul
 pushd "%~dp0" || exit /b 1
 set "DOTNET_CLI_TELEMETRY_OPTOUT=1"
 set "DOTNET_NOLOGO=1"
-set "SDK_VERSION=10.0.405"
-set "MYMUSE_SDK=%LOCALAPPDATA%\MyMuse\tools\dotnet-%SDK_VERSION%-x64"
+rem Use the SDK selected by dotnet. The target framework stays net10.0-windows.
+set "SDK_HOME="
+for %%D in (dotnet.exe) do call :probe "%%~$PATH:D"
+if defined DOTNET_ROOT_X64 call :probe "%DOTNET_ROOT_X64%\dotnet.exe"
+call :probe "%ProgramFiles%\dotnet\dotnet.exe"
+call :probe "%CD%\.sdk\dotnet.exe"
+if defined SDK_HOME goto build
 
-rem Prefer a compatible SDK already on the PC. global.json selects .NET 10.
-if exist ".sdk\dotnet.exe" set "PATH=%CD%\.sdk;%PATH%"
-dotnet --version 2>nul | "%SystemRoot%\System32\findstr.exe" /B /L /C:"10." >nul
-if not errorlevel 1 goto build
-if exist "%MYMUSE_SDK%\ready" if exist "%MYMUSE_SDK%\dotnet.exe" goto portable
+rem Only the optional download is pinned to a known archive and checksum.
+set "DOWNLOAD_VERSION=10.0.405"
+set "MYMUSE_SDK=%LOCALAPPDATA%\MyMuse\tools\dotnet-%DOWNLOAD_VERSION%-x64"
+if exist "%MYMUSE_SDK%\ready" call :probe "%MYMUSE_SDK%\dotnet.exe"
+if defined SDK_HOME goto build
 
-echo MyMuse를 빌드하려면 .NET 10 SDK가 필요합니다.
+echo .NET 10 이상 SDK를 찾지 못했습니다.
 echo Microsoft에서 Windows x64용 SDK를 한 번 받습니다. 약 304 MB입니다.
 echo 저장 폴더 "%MYMUSE_SDK%"
 echo 시스템 설정은 바꾸지 않습니다.
@@ -23,7 +28,7 @@ if errorlevel 2 goto cancelled
 if not errorlevel 1 goto cancelled
 
 rem Pinned Microsoft release metadata, win-x64 ZIP. Verify before extracting.
-set "SDK_URL=https://builds.dotnet.microsoft.com/dotnet/Sdk/%SDK_VERSION%/dotnet-sdk-%SDK_VERSION%-win-x64.zip"
+set "SDK_URL=https://builds.dotnet.microsoft.com/dotnet/Sdk/%DOWNLOAD_VERSION%/dotnet-sdk-%DOWNLOAD_VERSION%-win-x64.zip"
 set "SDK_SHA512=0F6F74B00A3A610520F722AE54EF00FDD5039DF797EAE23F42ED705A0D7D156759CA4AEDBF888F5039D60D75E9A547E330E03E3F73A567A06C519FB09237C282"
 echo SDK를 내려받아 검증하는 중입니다. 잠시 기다려 주세요.
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command ^
@@ -36,18 +41,25 @@ echo SDK를 내려받아 검증하는 중입니다. 잠시 기다려 주세요.
   "} finally { Remove-Item -LiteralPath $file -Force }"
 if errorlevel 1 goto failed
 
-:portable
-set "DOTNET_ROOT=%MYMUSE_SDK%"
-set "DOTNET_ROOT_X64=%MYMUSE_SDK%"
-set "PATH=%MYMUSE_SDK%;%PATH%"
-dotnet --version || goto failed
->"%MYMUSE_SDK%\ready" echo %SDK_VERSION%
+call :probe "%MYMUSE_SDK%\dotnet.exe"
+if not defined SDK_HOME goto failed
+>"%MYMUSE_SDK%\ready" echo %DOWNLOAD_VERSION%
 
 :build
-for %%D in (dotnet.exe) do set "DOTNET_ROOT_X64=%%~dp$PATH:D"
+set "DOTNET_ROOT=%SDK_HOME%"
+set "DOTNET_ROOT_X64=%SDK_HOME%"
+set "PATH=%SDK_HOME%;%PATH%"
+echo 선택한 SDK
+dotnet --version || goto failed
+set "SELF_CONTAINED=false"
+dotnet --list-runtimes | "%SystemRoot%\System32\findstr.exe" /B /L /C:"Microsoft.WindowsDesktop.App 10." >nul
+if errorlevel 1 (
+  echo .NET 10 데스크톱 런타임을 앱 폴더에 함께 빌드합니다.
+  set "SELF_CONTAINED=true"
+)
 echo MyMuse에 필요한 패키지를 복원하고 빌드합니다.
-dotnet restore MyMuse.csproj --locked-mode || goto failed
-dotnet build MyMuse.csproj -c Release --no-restore --nologo || goto failed
+dotnet restore MyMuse.csproj --locked-mode -p:SelfContained=%SELF_CONTAINED% || goto failed
+dotnet build MyMuse.csproj -c Release --no-restore --nologo -p:SelfContained=%SELF_CONTAINED% || goto failed
 set "APP=bin\Release\net10.0-windows10.0.19041.0\win-x64\MyMuse.exe"
 if not exist "%APP%" goto failed
 if /I "%~1"=="--verify-install" goto verify
@@ -69,3 +81,11 @@ if /I not "%~1"=="--verify-install" pause
 :cancelled
 popd
 exit /b 1
+
+:probe
+if defined SDK_HOME exit /b 0
+if "%~1"=="" exit /b 0
+if not exist "%~1" exit /b 0
+"%~1" --version 2>nul | "%SystemRoot%\System32\findstr.exe" /B /R /C:"[1-9][0-9][0-9]*\." >nul
+if not errorlevel 1 set "SDK_HOME=%~dp1"
+exit /b 0

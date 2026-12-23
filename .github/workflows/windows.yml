@@ -20,3 +20,24 @@ jobs:
       - run: dotnet build MyMuse.sln -c Release -warnaserror
       - run: .\Run-MyMuse.cmd --verify-install
       - run: dotnet run --project tests/Smoke.csproj -c Release -r win-x64 --no-build
+
+  sdk11:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}\mymuse-sdk11
+        with:
+          dotnet-version: '11.0.x'
+      - name: Check .NET 10 startup with an isolated .NET 11 SDK
+        run: |
+          if ((dotnet --version) -notlike '11.*') { throw 'Expected SDK 11' }
+          .\Run-MyMuse.cmd --verify-install
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $file = Get-Item 'bin\Release\*\win-x64\MyMuse.runtimeconfig.json'
+          $runtime = (Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json).runtimeOptions
+          if ($runtime.tfm -ne 'net10.0' -or $runtime.includedFrameworks.name -notcontains 'Microsoft.WindowsDesktop.App') {
+            throw 'Expected a self-contained .NET 10 desktop application'
+          }
