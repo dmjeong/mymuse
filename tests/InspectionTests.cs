@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Windows;
@@ -44,6 +45,16 @@ partial class Program
 
     static async Task InspectionTests()
     {
+        using (var worker = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "native", "win-x64", "MyMuse.Inspect.exe"), "--version")
+        {
+            CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true
+        })!)
+        {
+            await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            string version = (await worker.StandardOutput.ReadToEndAsync()).Trim();
+            Assert(worker.ExitCode == 0 && version == "5.0.0" && version == InspectionEngine.OpenCvVersion,
+                "bundled worker reports OpenCV 5.0.0 from the linked library");
+        }
         var wide = new InspectionFrame(4800, 20, new byte[4800 * 20 * 4]);
         Assert(ScreenImage.Snapshot(wide.Bitmap()).PixelWidth == 4800, "large inspection inputs preserve 1:1 coordinates");
         var input = TestFrame();
@@ -111,6 +122,10 @@ partial class Program
         output.Position = 0;
         using var zip = new ZipArchive(output);
         string Read(string name) { using var reader = new StreamReader(zip.GetEntry(name)!.Open()); return reader.ReadToEnd(); }
+        Assert(Read("inspection.cpp").Contains("#include <opencv2/geometry/2d.hpp>") &&
+            Read("CMakeLists.txt").Contains("find_package(OpenCV 5.0.0 REQUIRED COMPONENTS core geometry imgproc imgcodecs)") &&
+            System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(Read("report.json")).GetProperty("openCvVersion").GetString() == "5.0.0",
+            "export records OpenCV 5.0.0 and declares its geometry dependency");
         Assert(Read("regions.csv").Contains(",25,26,35,46,10,10,100") && Read("inspection.cpp").Contains("mymuse::Mode::Dark, " + result.Best.Result.Recipe.Threshold) &&
             InspectionSearch.Parse(Read("recipe.json"), false) == result.Best.Result.Recipe && zip.GetEntry("mask.png")!.Length > 100, "C++ export embeds the winning parameters and original image coordinates");
     }

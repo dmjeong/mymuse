@@ -58,7 +58,7 @@ dotnet run --project .\MyMuse.csproj -c Release
 
 **Glimmer 연동**은 선택 사항입니다. **이미지 입력 사용**으로 모델을 시작한 뒤 검사 창에서 요청을 적고 **자동 개선**을 누르세요. 로컬 모델이 원본과 현재 검출 결과를 최대 두 번 검토해 검사 방식과 수치 조건을 제안합니다. 앱은 형식과 범위를 확인하고 내장된 C++ 연산으로 측정한 뒤 채택 여부를 결정합니다. 모델이 작성한 임의 명령이나 소스는 실행하지 않습니다. 모델 응답을 사용할 수 없으면 OpenCV 탐색을 계속합니다.
 
-**내보낸 코드 사용**에는 OpenCV 4 개발 파일과 C++17 컴파일러가 필요합니다. ZIP을 푼 폴더에서 `cmake -S . -B build -DOpenCV_DIR="OpenCVConfig.cmake가 있는 폴더"`, `cmake --build build --config Release`를 차례로 실행하세요. Visual Studio 생성기에서는 이어서 `.\build\Release\inspect.exe`를 실행하면 `input.png`를 검사하고 `cpp-mask.png`, `cpp-result.png`와 표준 출력 CSV를 만듭니다. 프로젝트에 통합하려면 `MYMUSE_NO_MAIN`을 정의하고 `inspectImage`에 8비트 영상을 전달합니다. CSV의 좌표 원점은 왼쪽 위이며 앱에서 내보낸 `regions.csv`에는 선택 영역과 전체 영상 좌표가 모두 들어갑니다.
+**내보낸 코드 사용**에는 OpenCV 5.0.0 개발 파일(core, geometry, imgproc, imgcodecs)과 C++17 컴파일러가 필요합니다. ZIP을 푼 폴더에서 `cmake -S . -B build -DOpenCV_DIR="OpenCVConfig.cmake가 있는 폴더"`, `cmake --build build --config Release`를 차례로 실행하세요. Visual Studio 생성기에서는 이어서 `.\build\Release\inspect.exe`를 실행하면 `input.png`를 검사하고 `cpp-mask.png`, `cpp-result.png`와 표준 출력 CSV를 만듭니다. 프로젝트에 통합하려면 `MYMUSE_NO_MAIN`을 정의하고 `inspectImage`에 8비트 영상을 전달합니다. CSV의 좌표 원점은 왼쪽 위이며 앱에서 내보낸 `regions.csv`에는 선택 영역과 전체 영상 좌표가 모두 들어갑니다.
 
 ## 코드와 화면 함께 분석하기
 
@@ -135,7 +135,7 @@ dotnet run --project tests/Smoke.csproj -c Release -r win-x64 -- .local
 
 기본 검사는 외부 모델 없이 WPF 혼합 첨부와 전송, 소스 탐색, 분할 검토, 선택 영역과 픽셀 비교, 보관 선택, 스트리밍 종료 상태, 대화 동시 저장, 문서 검색, 파일 복원, 설정 복구를 시험합니다. GitHub Actions에서 main 푸시와 PR마다 실행합니다.
 
-**검사 엔진**은 [C++ 알고리즘](native/inspection.hpp)과 [별도 프로세스](native/worker.cpp)로 구성됩니다. 소스 ZIP에는 OpenCV 4.12.0의 core와 imgproc를 정적으로 연결한 Windows x64 CPU 실행 파일과 [라이선스](native/licenses)가 포함됩니다. 앱은 실행 전 SHA-256을 확인합니다. 엔진만 다시 만들려면 Git 및 Visual Studio x64 C++ 빌드 도구, CMake, Ninja가 있는 환경에서 `native\build.cmd`를 실행하고 .NET 앱을 다시 빌드하세요. 고정된 OpenCV 커밋을 `.local\cv412src`에 받습니다. 이후 `native\build.cmd --link-only`로 엔진만 다시 컴파일할 수 있습니다. `--inspect`는 실제 엔진을 실행하며 `--inspect-photo .local\cv412src\samples\data\smarties.png artifacts\photo-check`는 OpenCV 예제 사진의 알려진 위치와 물체 14개를 기준으로 자동 개선을 검사합니다.
+**검사 엔진**은 [C++ 알고리즘](native/inspection.hpp)과 [별도 프로세스](native/worker.cpp)로 구성됩니다. 소스 ZIP에는 [OpenCV 5.0.0](https://github.com/opencv/opencv/releases/tag/5.0.0)을 정적으로 연결한 Windows x64 CPU 실행 파일과 [라이선스](native/licenses)가 포함됩니다. 앱은 실행 전 SHA-256을 확인합니다. 검사 창 제목과 저장한 `report.json`의 `openCvVersion`에서 버전을 확인할 수 있습니다. 소스 폴더에서는 `.\native\win-x64\MyMuse.Inspect.exe --version`으로 연결된 라이브러리의 버전을 확인합니다. 엔진만 다시 만들려면 Git 및 Visual Studio x64 C++ 빌드 도구, CMake, Ninja가 있는 환경에서 `native\build.cmd`를 실행하고 .NET 앱을 다시 빌드하세요. 고정된 OpenCV 커밋을 `.local\cv500src`에 받습니다. 이후 `native\build.cmd --link-only`로 엔진만 다시 컴파일할 수 있습니다. `--inspect`는 실제 엔진을 실행하며 `--inspect-photo .local\cv500src\samples\data\smarties.png artifacts\photo-check`는 OpenCV 예제 사진의 알려진 위치와 물체 14개를 기준으로 자동 개선을 검사합니다.
 
 .local 인수는 선택 사항입니다. 두 엔진 ZIP과 작은 시험용 test.gguf를 준비하면 실제 로컬 서버의 토큰 계산, 잘림 감지, 중지와 재요청을 검사합니다. model.onnx와 tokenizer.json도 있으면 E5 추론을 시험합니다. 추가로 .local/vision-test에 [SmolVLM-256M-Instruct-GGUF](https://huggingface.co/ggml-org/SmolVLM-256M-Instruct-GGUF/tree/b9e4379657e1450d04d02eec8e345667265b0a00)의 Q8_0 모델과 Q8_0 mmproj를 넣으면 해시 검사 후 단일·복수 이미지, 소스 혼합 요청과 일반 대화 복귀를 시험합니다. 소형 모델 시험은 요청 처리 여부를 확인합니다. 이미지 판독과 답변의 정확도는 별도 평가가 필요합니다.
 

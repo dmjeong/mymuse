@@ -12,7 +12,7 @@ internal static class InspectionExport
     {
         p.Validate(true);
         return $$"""
-            // MyMuse | OpenCV 4 | C++17
+            // MyMuse | OpenCV {{InspectionEngine.OpenCvVersion}} | C++17
             // Build with CMake. Run from the extracted directory, or pass input and reference image paths.
             // Use a pre-cropped, aligned ROI. All coordinates are relative to its top left.
             {{InspectionEngine.Resource("inspection.hpp")}}
@@ -46,12 +46,18 @@ internal static class InspectionExport
             """;
     }
 
-    const string CMake = """
+    static readonly string CMake = $$"""
         cmake_minimum_required(VERSION 3.15)
         project(MyMuseInspection LANGUAGES CXX)
-        find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc imgcodecs)
+        find_package(OpenCV {{InspectionEngine.OpenCvVersion}} REQUIRED COMPONENTS core geometry imgproc imgcodecs)
         add_executable(inspect inspection.cpp)
         target_compile_features(inspect PRIVATE cxx_std_17)
+        if(MSVC)
+          target_compile_options(inspect PRIVATE /utf-8)
+          if(NOT OpenCV_SHARED AND NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
+            set_property(TARGET inspect PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+          endif()
+        endif()
         target_include_directories(inspect PRIVATE ${OpenCV_INCLUDE_DIRS})
         target_link_libraries(inspect PRIVATE ${OpenCV_LIBS})
         """;
@@ -78,6 +84,7 @@ internal static class InspectionExport
         Text("recipe.json", JsonSerializer.Serialize(result.Recipe, Json));
         Text("report.json", JsonSerializer.Serialize(new
         {
+            openCvVersion = InspectionEngine.OpenCvVersion,
             roi = new { roi.X, roi.Y, roi.Width, roi.Height },
             goal, run.Trials, run.SelectedTrial,
             initial = run.Initial.Result.Recipe, selected = result.Recipe,

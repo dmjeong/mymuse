@@ -40,6 +40,7 @@ internal partial class InspectionWindow : Window
         original = new CroppedBitmap(target.Original, target.Region);
         original.Freeze();
         InitializeComponent();
+        Title = $"OpenCV {InspectionEngine.OpenCvVersion} 검사 · MyMuse";
         Resources.MergedDictionaries.Add(owner.Resources);
         if (owner.IsVisible) Owner = owner;
         Width = Math.Min(Width, SystemParameters.WorkArea.Width * .96);
@@ -52,7 +53,7 @@ internal partial class InspectionWindow : Window
         UpdateReference();
         ShowPage(Original);
         GoalChanged(this, null!);
-        Status.Text = "선택한 영역을 로컬 C++ OpenCV 엔진으로 검사합니다. 원본은 변경되지 않습니다.";
+        Status.Text = $"선택한 영역을 로컬 C++ OpenCV {InspectionEngine.OpenCvVersion} 엔진으로 검사합니다. 원본은 변경되지 않습니다.";
         foreach (var field in new[] { Threshold, Radius, Minimum, Maximum, Opening, ClosingRadius, Count, Instruction })
             field.TextChanged += (_, _) => Changed();
     }

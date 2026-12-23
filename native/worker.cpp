@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <fcntl.h>
 #include <io.h>
+#include <string_view>
 
 // Binary stdin/stdout only. No input paths, plugins, shell or generated code.
 static void readBytes(void* data, size_t size) {
@@ -12,8 +13,14 @@ static void writeBytes(const void* data, size_t size) {
 }
 static void send(int value) { writeBytes(&value, sizeof(value)); }
 
-int main() try {
+int main(int argc, char** argv) try {
     static_assert(sizeof(int) == 4 && sizeof(mymuse::Region) == 20);
+    static_assert(std::string_view(CV_VERSION) == "5.0.0", "Rebuild with OpenCV 5.0.0");
+    if (argc == 2 && std::string_view(argv[1]) == "--version") {
+        std::puts(cv::getVersionString().c_str());
+        return 0;
+    }
+    if (argc != 1 || cv::getVersionString() != CV_VERSION) return 2;
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
     cv::setNumThreads(1);

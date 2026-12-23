@@ -99,6 +99,7 @@ internal sealed record InspectionFrame(int Width, int Height, byte[] Bgra)
 
 internal sealed class InspectionEngine : IDisposable
 {
+    internal const string OpenCvVersion = "5.0.0";
     readonly Process process;
     readonly int width, height;
     readonly bool hasReference;

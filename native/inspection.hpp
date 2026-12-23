@@ -1,5 +1,6 @@
-// MyMuse inspection core, C++17 and OpenCV 4. Input is an 8-bit ROI.
+// MyMuse inspection core, C++17 and OpenCV 5.0.0. Input is an 8-bit ROI.
 #include <opencv2/core.hpp>
+#include <opencv2/geometry/2d.hpp>
 #include <opencv2/imgproc.hpp>
 #include <algorithm>
 #include <cmath>
