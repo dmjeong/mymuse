@@ -73,8 +73,8 @@ public sealed class Engine : IInference, IDisposable
     {
         var messages = Messages(turns);
         if (images is not { Count: > 0 }) return messages;
-        if (images.Count > ScreenImage.MaxCount || images.Any(s => !s.StartsWith("data:image/png;base64,", StringComparison.Ordinal)))
-            throw new IOException("로컬에서 준비한 PNG 이미지를 최대 4장까지 보낼 수 있습니다.");
+        if (images.Count > ScreenImage.MaxViews || images.Any(s => !s.StartsWith("data:image/png;base64,", StringComparison.Ordinal)))
+            throw new IOException("이미지 또는 확대본 형식과 개수를 확인하세요.");
         var parts = new List<object>();
         foreach (var url in images) parts.Add(new { type = "image_url", image_url = new { url } });
         parts.Add(new { type = "text", text = turns[^1].content });

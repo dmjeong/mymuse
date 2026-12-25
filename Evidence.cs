@@ -6,6 +6,7 @@ public sealed class Evidence
     readonly Dictionary<string, byte[]> fingerprints = new(StringComparer.OrdinalIgnoreCase);
     public List<Passage> Sources { get; private set; } = [];
     public HashSet<int> Cited { get; } = [];
+    internal Dictionary<int, int> CodeLines { get; } = [];
     HashSet<int>? reviewSources;
     bool partialReview;
 
@@ -116,16 +117,24 @@ public sealed class Evidence
         throw new IOException("문맥에 전체 내용을 담을 수 없습니다. 문서를 나누거나 문맥 길이를 늘리세요.");
     }
 
-    internal static (HashSet<int> ids, bool invalid) Parse(string answer, int first, int last)
+    static IEnumerable<string> ProseLines(string answer)
     {
-        HashSet<int> ids = [];
-        bool invalid = false;
         string? open = null;
         foreach (var line in answer.ReplaceLineEndings("\n").Split('\n'))
         {
             var marker = Conversation.Fence.Match(line);
             if (open != null) { if (Conversation.Closes(marker, open)) open = null; continue; }
             if (marker.Success) { open = marker.Groups["fence"].Value; continue; }
+            yield return line;
+        }
+    }
+
+    internal static (HashSet<int> ids, bool invalid) Parse(string answer, int first, int last)
+    {
+        HashSet<int> ids = [];
+        bool invalid = false;
+        foreach (string line in ProseLines(answer))
+        {
             // Array indices in inline code are not source references.
             var prose = Regex.Replace(line, @"\x60+[^\x60]*\x60+", "");
             foreach (Match group in Regex.Matches(prose, @"(?<![A-Za-z0-9_])\[\s*([+-]?\d+(?:\s*[,，]\s*[+-]?\d+)*)\s*\]"))
@@ -138,6 +147,45 @@ public sealed class Evidence
         return (ids, invalid);
     }
 
+    static readonly Regex LineLink = new(
+        @"(?<![\w./\\:-])(?<file>[\w.-]+(?:[/\\][\w.-]+)*\.[a-zA-Z0-9]+):(?<line>[0-9]+)(?:[~–-](?<end>[0-9]+))?",
+        RegexOptions.CultureInvariant);
+
+    // Resolve against cited excerpts, not just any existing line in a loaded file.
+    string? CheckLines(string answer)
+    {
+        if (!Sources.Any(p => p.FirstLine > 0)) return null;
+        foreach (string line in ProseLines(answer))
+        {
+            if (!line.Contains(':')) continue;
+            var local = Parse(line, 1, Sources.Count).ids;
+            var ids = local.Count == 0 ? Cited : local;
+            string normalized = line.Replace('\\', '/');
+            foreach (Match m in LineLink.Matches(normalized))
+            {
+                var file = m.Groups["file"];
+                if (!SourceLoader.Supported(file.Value)) continue;
+                if (!int.TryParse(m.Groups["line"].Value, out int first) || first < 1) return m.Value;
+                int last = first;
+                if (m.Groups["end"].Success && (!int.TryParse(m.Groups["end"].Value, out last) || last < first)) return m.Value;
+                var ranges = ids.Where(Cited.Contains).Select(id => (id, p: Sources[id - 1]))
+                    .Where(x => x.p.FirstLine > 0 && CodeIndex.MatchesPath(x.p.FileName, file.Value, normalized, file.Index + file.Length))
+                    .OrderBy(x => x.p.FirstLine).ToList();
+                if (ranges.Select(x => x.p.Source).Distinct().Count() != 1) return m.Value;
+                int next = first;
+                foreach (var (id, p) in ranges)
+                {
+                    if (p.FirstLine > next || next > last) break;
+                    if (p.LastLine < next) continue;
+                    CodeLines.TryAdd(id, next);
+                    next = p.LastLine + 1;
+                }
+                if (next <= last) return m.Value;
+            }
+        }
+        return null;
+    }
+
     public Turn Validate(string answer, TurnState state, string scope = "document", string? coverage = null)
     {
         var parsed = Parse(answer, 1, Sources.Count);
@@ -145,11 +193,14 @@ public sealed class Evidence
         Cited.UnionWith(parsed.ids);
         if (reviewSources != null && Cited.RemoveWhere(id => !reviewSources.Contains(id)) > 0)
             parsed.invalid = true;
-        if (state == TurnState.Complete && (parsed.invalid || Cited.Count == 0)) state = TurnState.InvalidReference;
+        CodeLines.Clear();
+        string? unsupported = state == TurnState.Complete ? CheckLines(answer) : null;
+        if (state == TurnState.Complete && (parsed.invalid || Cited.Count == 0 || unsupported != null)) state = TurnState.InvalidReference;
         if (state == TurnState.Complete && partialReview) state = TurnState.PartialReview;
         var note = Cited.Count == 0 ? "일치하는 인용 번호가 없습니다." :
-            "원문 위치 · 번호만 확인됨\n" + string.Join("\n", Cited.Order().Select(i => $"[{i}] {Sources[i - 1].FileName}   {Sources[i - 1].Location}"));
+            "인용한 원문 위치\n" + string.Join("\n", Cited.Order().Select(i => $"[{i}] {Sources[i - 1].FileName}   {Sources[i - 1].Location}"));
         if (parsed.invalid) note = "범위를 벗어난 인용이 있습니다. 원문을 확인하세요.\n" + note;
+        if (unsupported != null) note = $"인용한 원문에서 확인할 수 없는 코드 위치 · {unsupported}\n" + note;
         return new("assistant", answer, state, scope, coverage == null ? note : coverage + "\n" + note);
     }
 }

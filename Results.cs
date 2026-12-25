@@ -8,7 +8,6 @@ namespace MyMuse;
 public partial class MainWindow
 {
     StackPanel? resultPanel;
-    static readonly Regex LineLink = new(@"(?<![\w./\\:-])(?<file>[\w.-]+(?:[/\\][\w.-]+)*\.[a-zA-Z0-9]+):(?<line>[0-9]{1,8})(?!\d)", RegexOptions.CultureInvariant);
 
     TextBox Readable(string text)
     {
@@ -122,7 +121,7 @@ public partial class MainWindow
     {
         if (answer.State is not (TurnState.Complete or TurnState.PartialReview) || Log.Children[^1] is not TextBox text) return;
         var draft = Conversation.Draft(answer, out var fragment);
-        var locations = references == null ? [] : LinkedLines(answer.content, references);
+        var locations = references?.CodeLines ?? [];
         int startIndex = Log.Children.IndexOf(text);
         text.Text = answer.content;
         Replacement? replacement = null;
@@ -182,7 +181,7 @@ public partial class MainWindow
             foreach (int id in evidence.Cited.Order().Take(12))
             {
                 var passage = evidence.Sources[id - 1];
-                int line = locations.GetValueOrDefault(id, FirstLine(passage));
+                int line = locations.GetValueOrDefault(id, passage.FirstLine);
                 int image = passage.Source - docs.Length - (codeIndex?.Selection.Files.Length ?? 0);
                 string name = image >= 0 ? $"화면 {image + 1}" : Path.GetFileName(passage.FileName);
                 string label = $"[{id}]  " + name + (line > 0 ? $":{line}" : "");
@@ -235,10 +234,8 @@ public partial class MainWindow
         var file = codeIndex.Selection.Files[index];
         var name = match.Groups["name"].Value.Replace('\\', '/');
         if (!file.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) return null;
-        var parts = source.Location.Split('행')[0].Split('~');
-        if (parts.Length != 2 || !int.TryParse(parts[0], out int low) || !int.TryParse(parts[1], out int high) ||
-            !int.TryParse(match.Groups["first"].Value, out int first) || !int.TryParse(match.Groups["last"].Value, out int last) ||
-            first < 1 || first < low || last < first || last > high || last > file.Lines.Length) return null;
+        if (!int.TryParse(match.Groups["first"].Value, out int first) || !int.TryParse(match.Groups["last"].Value, out int last) ||
+            first < 1 || first < source.FirstLine || last < first || last > source.LastLine || last > file.Lines.Length) return null;
         return new(file, first, last, id);
     }
     void ReviewReplacement(Replacement change, string draft)
@@ -250,30 +247,6 @@ public partial class MainWindow
         if (end == start) { State("빈 줄을 선택할 수 없습니다. 적용할 영역을 직접 지정하세요."); return; }
         Editor.Select(start, end - start);
         Review(draft);
-    }
-    static int FirstLine(Passage p) => int.TryParse(p.Location.Split('~')[0], out int line) ? line : 0;
-    Dictionary<int, int> LinkedLines(string answer, Evidence evidence)
-    {
-        var result = new Dictionary<int, int>();
-        if (codeIndex == null) return result;
-        var files = codeIndex.Selection.Files;
-        foreach (Match match in LineLink.Matches(answer).Take(64))
-        {
-            string name = match.Groups["file"].Value.Replace('\\', '/');
-            var candidates = files.Where(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase) ||
-                f.Name.EndsWith("/" + name, StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
-            if (candidates.Count != 1 || !int.TryParse(match.Groups["line"].Value, out int line) ||
-                line < 1 || line > candidates[0].Lines.Length) continue;
-            foreach (var id in evidence.Cited)
-            {
-                var p = evidence.Sources[id - 1];
-                if (evidence.PathFor(p) != candidates[0].Path) continue;
-                var range = p.Location.Split('행')[0].Split('~');
-                if (range.Length == 2 && int.TryParse(range[0], out var first) && int.TryParse(range[1], out var last) && first <= line && line <= last)
-                    result.TryAdd(id, line);
-            }
-        }
-        return result;
     }
     async void Follow(Evidence evidence, int id, int line)
     {
@@ -299,7 +272,7 @@ public partial class MainWindow
         int index = p.Source - docs.Length;
         var files = codeIndex?.Selection.Files ?? [];
         if (index < 0) ShowExcerpt(evidence.PathFor(p), p.Text, p.Location);
-        else if (index < files.Length) OpenSource(files[index], line > 0 ? line : FirstLine(p));
+        else if (index < files.Length) OpenSource(files[index], line > 0 ? line : p.FirstLine);
         else if (index - files.Length < pictures.Count) SelectPicture(index - files.Length);
         State($"[{id}]  {p.FileName}  ·  {p.Location}");
     }

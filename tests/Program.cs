@@ -51,6 +51,7 @@ partial class Program
         FileTests(dir);
         Task.Run(async () =>
         {
+            await GroundingTests(dir);
             await InspectionTests();
             await AnalysisTests(dir, screens);
             await StreamTests();

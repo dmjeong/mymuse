@@ -35,6 +35,12 @@ partial class Program
         var history = Conversation.Append(Chat.New(), "doc question", new("assistant", "secret", TurnState.Complete, "document"));
         history = Conversation.Append(history, "hello", new("assistant", "world", TurnState.Complete));
         var fake = new FakeModel();
+        var coding = await Conversation.PrepareChat(fake, [], "C++ OpenCV로 검사 알고리즘 작성", false, 16384, default);
+        var largeCode = await Conversation.PrepareChat(fake, [], "void inspect() {\n" + new string('x', 5300) + "\n}", false, 8192, default);
+        var greeting = await Conversation.PrepareChat(fake, [], "안녕하세요", false, 8192, default);
+        Assert(coding.Deep && coding.Limit == 4096 && coding.Prompt[0].content.Contains("검증") &&
+            largeCode.Deep && largeCode.Limit is >= 2048 and < 3072 && largeCode.Prompt[^1].content.Length > 5300 &&
+            !greeting.Deep && greeting.Limit == 2048, "coding chat uses high effort, preserving long pasted code and ordinary chat settings");
         var prompt = await Conversation.PlainPrompt(fake, history.Turns, "next", false, 8192, default);
         Assert(prompt.Count == 4 && prompt.All(t => !t.content.Contains("secret")), "detached documents excluded");
         Assert((await Conversation.PlainPrompt(fake, history.Turns, "image", true, 8192, default)).Count == 2, "photo isolated");

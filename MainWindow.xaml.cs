@@ -279,6 +279,8 @@ public partial class MainWindow : Window, IDisposable
         StopReview();
         pendingQuestion = question;
         List<Turn> prompt;
+        int limit = Conversation.OutputLimit;
+        bool deep = false;
         Evidence? evidence = null;
         AnalysisPlan? plan = null;
         if (codeIndex != null || pictures.Count > 0)
@@ -287,6 +289,8 @@ public partial class MainWindow : Window, IDisposable
                 codeIndex != null && ReviewAll.IsChecked == true, State, ct);
             evidence = plan.Evidence;
             prompt = plan.Prompt;
+            limit = plan.Limit;
+            deep = plan.Deep;
         }
         else if (docs.Length > 0)
         {
@@ -296,7 +300,7 @@ public partial class MainWindow : Window, IDisposable
             prompt = await evidence.Prepare(model, question, options.Context, State, ct);
             await Task.Run(() => evidence.EnsureCurrent(ct), ct);
         }
-        else prompt = await Conversation.PlainPrompt(model, chat.Turns, question, false, options.Context, ct);
+        else (prompt, limit, deep) = await Conversation.PrepareChat(model, chat.Turns, question, false, options.Context, ct);
         ct.ThrowIfCancellationRequested();
         State(plan != null ? plan.Coverage + " · 분석 중" : prompt.Count - 2 < chat.Turns.Count ? "이전 대화 일부 제외 • 생성 중" : "답변 생성 중");
         Bubble("나", question);
@@ -313,12 +317,14 @@ public partial class MainWindow : Window, IDisposable
                 if (delay == 0) delay = watch.Elapsed.TotalSeconds;
                 box.AppendText(x);
                 Scroll.ScrollToEnd();
-            }, ct, plan?.Limit ?? Conversation.OutputLimit, plan?.Deep ?? false);
+            }, ct, limit, deep);
             if (string.IsNullOrWhiteSpace(box.Text))
                 throw new IOException(end == TurnState.Truncated ? "출력 한도까지 본문이 생성되지 않았습니다." : "빈 응답입니다. 다시 시도하세요.");
+            ct.ThrowIfCancellationRequested();
+            answer = plan != null ? await plan.CheckAnswer(model, box.Text, end, options.Context, State, ct)
+                : evidence?.Validate(box.Text, end) ?? new("assistant", box.Text, end, scope);
             if (evidence != null) await Task.Run(() => evidence.EnsureCurrent(ct), ct);
             ct.ThrowIfCancellationRequested();
-            answer = evidence?.Validate(box.Text, end, scope ?? "document", plan?.ResultNote) ?? new("assistant", box.Text, end, scope);
             references = evidence;
             ViewSources.Visibility = evidence == null ? Visibility.Collapsed : Visibility.Visible;
         }

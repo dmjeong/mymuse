@@ -3,7 +3,11 @@ using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 namespace MyMuse;
 
-public record Passage(string FileName, string Location, string Text, int Source = 0);
+public record Passage(string FileName, string Location, string Text, int Source = 0)
+{
+    internal int FirstLine { get; init; }
+    internal int LastLine { get; init; }
+}
 public static class Search
 {
     static int ColumnIndex(string? address, int fallback)

@@ -73,7 +73,8 @@ public partial class MainWindow
         codeIndex = null;
         pictures.Clear();
         docs = [];
-        ReviewAll.IsChecked = HighEffort.IsChecked = false;
+        ReviewAll.IsChecked = false;
+        HighEffort.IsChecked = true;
         RenderAttachments();
     }
 

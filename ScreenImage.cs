@@ -12,6 +12,8 @@ internal sealed record ScreenImage(string Name, BitmapSource Original, Int32Rect
     string DataUrl, string Ocr, string Language, string Palette)
 {
     internal const int MaxCount = 4;
+    // Up to two large inputs can each have two additional detail views.
+    internal const int MaxViews = 6;
     internal const int ImageBudget = 1024 + 96;
     internal const string Filter = "*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff";
     public bool IsCropped => Region.Width != Original.PixelWidth || Region.Height != Original.PixelHeight;
@@ -99,14 +101,57 @@ internal sealed record ScreenImage(string Name, BitmapSource Original, Int32Rect
         var crop = new CroppedBitmap(original, area);
         crop.Freeze();
         var preview = Fit(crop, 1600);
+        string url = Encode(preview);
+        var (text, language) = await Recognize(crop, ct);
+        ct.ThrowIfCancellationRequested();
+        return new(name, original, area, preview, url, text, language, PixelAnalysis.Palette(preview));
+    }
+
+    static string Encode(BitmapSource preview)
+    {
         var png = new PngBitmapEncoder();
         png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(preview));
         using var stream = new MemoryStream();
         png.Save(stream);
-        string url = "data:image/png;base64," + Convert.ToBase64String(stream.GetBuffer(), 0, (int)stream.Length);
-        var (text, language) = await Recognize(crop, ct);
-        ct.ThrowIfCancellationRequested();
-        return new(name, original, area, preview, url, text, language, PixelAnalysis.Palette(preview));
+        return "data:image/png;base64," + Convert.ToBase64String(stream.GetBuffer(), 0, (int)stream.Length);
+    }
+
+    // Coordinates are relative to the selected region, never to the rest of a cropped screenshot.
+    internal sealed record Detail(int Source, Int32Rect Area)
+    {
+        internal string Description => $"[{Source + 1}] x={Area.X}, y={Area.Y}, {Area.Width}×{Area.Height}";
+
+        internal string Render(IReadOnlyList<ScreenImage> images, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            var image = images[Source];
+            var rect = Area;
+            if (rect.X < 0 || rect.Y < 0 || rect.X + rect.Width > image.Region.Width || rect.Y + rect.Height > image.Region.Height)
+                throw new IOException("확대 영역이 선택 범위를 벗어났습니다.");
+            rect.X += image.Region.X;
+            rect.Y += image.Region.Y;
+            var crop = new CroppedBitmap(image.Original, rect);
+            crop.Freeze();
+            return Encode(Fit(crop, 1600));
+        }
+    }
+
+    internal IEnumerable<Detail> Details(int index, int count)
+    {
+        int w = Region.Width, h = Region.Height;
+        if (Math.Max(w, h) < 1280 || Math.Min(w, h) < 64) yield break;
+        if (count == 4 && (long)w * h < 2_400_000 && Math.Max(w, h) < 2600) yield break;
+        // Overlap at seams so a small label or flaw straddling an edge stays visible.
+        bool grid = count == 4 && Math.Max(w, h) < 2.4 * Math.Min(w, h);
+        int cols = grid ? 2 : w >= h ? count : 1, rows = count / cols;
+        for (int row = 0; row < rows; row++)
+        for (int col = 0; col < cols; col++)
+        {
+            int dx = Math.Min(64, w / cols / 16), dy = Math.Min(64, h / rows / 16);
+            int left = Math.Max(0, col * w / cols - dx), top = Math.Max(0, row * h / rows - dy);
+            int right = Math.Min(w, (col + 1) * w / cols + dx), bottom = Math.Min(h, (row + 1) * h / rows + dy);
+            yield return new(index, new(left, top, right - left, bottom - top));
+        }
     }
 
     static async Task<(string text, string language)> Recognize(BitmapSource source, CancellationToken ct)

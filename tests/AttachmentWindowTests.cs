@@ -81,7 +81,7 @@ partial class Program
                     await InspectionWindowTest(ui, dir);
                     var bar = (WrapPanel)ui.FindName("AttachmentList");
                     Assert(bar.Children.Count == 3 && ((TextBlock)ui.FindName("Files")).Text.Contains("2장"), "WPF adding an image retains code and previous image");
-                    ((CheckBox)ui.FindName("HighEffort")).IsChecked = true;
+                    Assert(ui.HighEffort.IsChecked == true && ui.ModeName.Text == "정밀 분석", "new attachment defaults to high effort");
                     ((TextBox)ui.FindName("Input")).Text = "화면에 표시된 오류와 관련된 코드 위치를 찾아 줘.";
                     var grid = (Grid)ui.Content;
                     grid.Background = ui.Background;

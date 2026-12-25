@@ -20,8 +20,13 @@ internal sealed class CodeIndex
     static readonly Regex Declaration = new(
         @"^\s*(?:(?:public|private|protected|internal|export|default|static|virtual|override|async|final|abstract|sealed|open|pub|inline|suspend|unsafe|partial|const|readonly)\s+)*(?:(?:class|def|interface|enum|struct|record|function|func|fn|fun|type|trait|module|let|var|namespace|object|protocol)\s+|(?:[\w<>\[\],?.:*&]+\s+){0,3}(?=[\w$]+\s*(?:\(|=\s*(?:async\s*)?\(?[^;]*=>)))(?<name>[\w$]+)",
         RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
-    static readonly Regex StackLocation = new(@"(?<file>[\w.\-]+\.\w{1,10})(?::(?:line\s*)?|\(|,\s*line\s+)(?<line>\d+)",
+    static readonly Regex CppMethod = new(
+        @"^\s*(?!(?:return|throw|if|while|for|switch|case|else|new|delete|co_return)\b)(?:(?:[\w:<>,*&]+\s+){1,8}[*&]*(?:[\w<>]+::)*(?<name>~?\w+)|(?:\w+::)*(?<type>\w+)::(?<name>~?\k<type>))\s*\(",
+        RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+    static readonly Regex StackLocation = new(@"(?<![\w./-])/?(?<file>(?:[\w.-]+/)*[\w.-]+\.\w{1,10})(?::(?:line\s*)?|\(|,\s*line\s+)(?<line>\d+)(?:\s*[~–-]\s*(?<end>\d+))?",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly Regex Qualified = new(@"\b(?:[a-zA-Z_]\w*?::)+[a-zA-Z_][a-zA-Z_0-9]*", RegexOptions.CultureInvariant);
+    static readonly Regex HangulBoundary = new(@"(?<=[a-zA-Z_0-9])(?=[가-힣])|(?<=[가-힣])(?=[a-zA-Z_])");
     static readonly HashSet<string> Noise = new(Names)
     {
         "if","for","do","while","try","new","get","set","return","else","switch","using","foreach","case","catch","in","of",
@@ -92,11 +97,16 @@ internal sealed class CodeIndex
         }
         else
         {
+            bool cpp = Path.GetExtension(file.Name).ToUpperInvariant() is ".CPP" or ".H" or ".HPP" or ".C" or ".CC" or ".CU";
             for (int i = 0; i < file.Lines.Length; i++)
             {
                 var row = file.Lines[i];
                 if (row.Length > 500) continue;
                 var match = Declaration.Match(row);
+                // Calls such as "return Detect(frame);" aren't function definitions.
+                if (cpp && row.Contains('(') && (!match.Success ||
+                    row.AsSpan(match.Length).TrimStart().StartsWith("(", StringComparison.Ordinal)))
+                    match = CppMethod.Match(row);
                 if (match.Success && !Noise.Contains(match.Groups["name"].Value))
                     defs.Add((i + 1, match.Groups["name"].Value));
             }
@@ -112,7 +122,8 @@ internal sealed class CodeIndex
             string content = text.ToString().TrimEnd();
             string[] symbols = Enumerable.Range(first, last - first + 1).SelectMany(i => byLine[i]).Distinct(Names).ToArray();
             string[] diagnostics = issues.Where(x => x.line >= first && x.line <= last).Select(x => x.error).ToArray();
-            Blocks.Add(new(index, first, last, file.Name, content, symbols, Words(content, 350), diagnostics));
+            string raw = Regex.Replace(content, @"(?m)^\d+ \| ", "");
+            Blocks.Add(new(index, first, last, file.Name, content, symbols, Words(raw, 350), diagnostics));
             text.Clear();
         }
         for (int i = 1; i <= file.Lines.Length; i++)
@@ -148,15 +159,54 @@ internal sealed class CodeIndex
                 foreach (var i in matches.Take(30)) if (Blocks[i] != block && found.Add(i)) yield return Blocks[i];
     }
 
+    internal static int OcrFocus(string text, string question)
+    {
+        var location = StackLocation.Match(text.Replace('\\', '/'));
+        if (location.Success) return location.Index;
+        foreach (string word in Words(HangulBoundary.Replace(question, " "), 30).OrderByDescending(w => w.Length))
+        {
+            int offset = text.IndexOf(word, StringComparison.OrdinalIgnoreCase);
+            if (offset >= 0) return offset;
+        }
+        return -1;
+    }
+
+    // The regex finds the last path token. Match names containing spaces against the original
+    // text up to the line separator so surrounding Korean prose never becomes part of the path.
+    internal static bool MatchesPath(string source, string token, string text, int end)
+    {
+        if (Names.Equals(source, token) || source.EndsWith("/" + token, StringComparison.OrdinalIgnoreCase)) return true;
+        if (!source.Contains(' ')) return false;
+        bool EndsWith(string name) => end >= name.Length && text.AsSpan(0, end).EndsWith(name, StringComparison.OrdinalIgnoreCase) &&
+            (end == name.Length || !char.IsLetterOrDigit(text[end - name.Length - 1]));
+        if (EndsWith(source)) return true;
+        string basename = Path.GetFileName(source);
+        return EndsWith(basename) && (end == basename.Length || text[end - basename.Length - 1] != '/');
+    }
+
+    readonly record struct Location(string Name, int First, int Last, string Text, int PathEnd);
+    static IEnumerable<Location> Locations(string text)
+    {
+        text = text.Replace('\\', '/');
+        foreach (Match m in StackLocation.Matches(text).Take(20))
+            if (int.TryParse(m.Groups["line"].Value, out int first) && first > 0)
+            {
+                var file = m.Groups["file"];
+                yield return new(file.Value, first, int.TryParse(m.Groups["end"].Value, out int last) ? Math.Max(first, last) : first,
+                    text, file.Index + file.Length);
+            }
+    }
+
     public List<CodeBlock> Rank(string question, string ocr, CancellationToken ct)
     {
         // OCR often renders a small period between a basename and extension as a middle dot.
         // Only normalize a search copy. The original transcription remains available for inspection.
         ocr = Regex.Replace(ocr, @"(?<=[\w-])[•·](?=[A-Za-z]{1,10}(?:\b|:))", ".");
-        string[] terms = Words(question, 45);
+        string[] terms = Words(HangulBoundary.Replace(question, " ") + "\n" + question, 45);
+        string[] qualified = Qualified.Matches(question).Select(m => m.Value).Distinct(Names).Take(10).ToArray();
         string[] visual = Words(ocr, 96);
-        var locations = StackLocation.Matches(question + "\n" + ocr).Take(20).Select(m =>
-            (file: m.Groups["file"].Value, line: int.TryParse(m.Groups["line"].Value, out int n) ? n : 0)).ToArray();
+        var locations = Locations(ocr).ToArray();
+        var requested = Locations(question).ToArray();
         var scores = new double[Blocks.Count];
         void Score(string[] words, double weight)
         {
@@ -174,7 +224,8 @@ internal sealed class CodeIndex
         {
             ct.ThrowIfCancellationRequested();
             var b = Blocks[i];
-            if (locations.Any(x => Names.Equals(x.file, Path.GetFileName(b.Name)) && b.First <= x.line && b.Last >= x.line)) scores[i] += 500;
+            if (locations.Any(x => Matches(b, x))) scores[i] += 85;
+            if (qualified.Any(name => b.Text.Contains(name, StringComparison.Ordinal))) scores[i] += 150;
             foreach (string word in terms)
                 if (b.Name.Contains(word, StringComparison.OrdinalIgnoreCase)) scores[i] += 6;
                 else if (word.Length >= 3 && b.Text.Contains(word, StringComparison.OrdinalIgnoreCase)) scores[i] += 1.4;
@@ -186,6 +237,13 @@ internal sealed class CodeIndex
         var result = new List<CodeBlock>();
         var included = new HashSet<CodeBlock>();
         void Include(CodeBlock b) { if (included.Add(b)) result.Add(b); }
+        // Preserve explicit editor selections in source order, even across many blocks.
+        static bool Matches(CodeBlock b, Location x) =>
+            b.First <= x.Last && b.Last >= x.First && (MatchesPath(b.Name, x.Name, x.Text, x.PathEnd) ||
+                x.Name.EndsWith("/" + b.Name, StringComparison.OrdinalIgnoreCase));
+        foreach (var x in requested)
+            foreach (var block in Blocks.Where(b => Matches(b, x)).OrderByDescending(b => Names.Equals(b.Name, x.Name)))
+                Include(block);
         foreach (int i in sorted.Where(i => scores[i] >= 6).Take(3)) Include(Blocks[i]);
         foreach (int i in sorted.Where(i => scores[i] >= 6).Take(3))
         {

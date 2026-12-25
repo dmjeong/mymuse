@@ -9,12 +9,16 @@ using MyMuse;
 
 partial class Program
 {
-    sealed class CheckoutModel(bool badRange = false) : IInference
+    sealed class CheckoutModel(int badResponses = 0) : IInference
     {
+        internal int Calls { get; private set; }
         public Task<int> CountTokens(List<Turn> turns, CancellationToken ct, bool deep = false) => Task.FromResult(400);
         public Task<TurnState> Stream(List<Turn> turns, IReadOnlyList<string>? images, Action<string> receive, CancellationToken ct, int limit = 2048, bool deep = false)
         {
             string prompt = turns.Last().content;
+            bool badRange = ++Calls <= badResponses;
+            if (Calls > 1 && (!deep || !turns[0].content.Contains("재검토") || prompt.Contains("~999")))
+                throw new InvalidOperationException("retry did not preserve the original input");
             string Id(string file)
             {
                 var found = Regex.Match(prompt, @"\[(\d+)\] " + Regex.Escape(file) + " · ");
@@ -155,11 +159,18 @@ partial class Program
         Assert(ui.Editor.Text.Contains("router.post") && !ui.Log.Children.Contains(result) && ui.ViewSources.Visibility == Visibility.Collapsed,
             "stale citations cannot navigate or propose a change");
         await ui.AddFiles([project], true);
-        await ui.Answer(new CheckoutModel(true), "다시 확인", _ => false, default);
-        var invalid = ui.Log.Children.OfType<StackPanel>().Last();
-        Assert(invalid.Children.OfType<Button>().Single().Content.ToString() == "적용 위치 선택" &&
-            ui.ReviewBar.Visibility == Visibility.Collapsed && File.ReadAllText(source).EndsWith("// changed", StringComparison.Ordinal),
-            "out-of-range suggestion cannot target a source file");
+        var retry = new CheckoutModel(1);
+        await ui.Answer(retry, "다시 확인", _ => false, default);
+        var history = new History(Path.Combine(home, "history.db"));
+        Turn Last() => history.Load(history.ListTitles().First().Id).Turns.Last();
+        Assert(retry.Calls == 2 && Last().State == TurnState.Complete && Last().Note!.Contains("인용 재검토") &&
+            !Last().content.Contains("~999"), "one retry corrects a bad code location, saving only the supported reply");
+        var repeated = new CheckoutModel(2);
+        await ui.Answer(repeated, "근거 확인", _ => false, default);
+        Assert(repeated.Calls == 2 && Last().State == TurnState.InvalidReference && Last().Note!.Contains("orders.ts:12~999") &&
+            Conversation.Draft(Last()) == null && ui.Log.Children[^1] is TextBox && ui.ReviewBar.Visibility == Visibility.Collapsed &&
+            File.ReadAllText(source).EndsWith("// changed", StringComparison.Ordinal),
+            "repeated out-of-range suggestion stays flagged with all patch actions disabled");
         Click(ui.ClearButton);
         Assert(ui.Tabs.Children.Count == 0 && ui.Editor.Text.Length == 0 && ui.PictureGrid.Children.Count == 0,
             "clearing removes editor content and thumbnails");

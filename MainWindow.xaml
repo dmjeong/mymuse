@@ -290,7 +290,7 @@
         </WrapPanel>
        </DockPanel>
        <WrapPanel Name="AnalysisModes" Visibility="Collapsed" Margin="0,2,0,0">
-        <CheckBox Name="HighEffort" Content="정밀 분석" Click="ModeChanged" ToolTip="추론 강도와 답변 한도 증가"/>
+        <CheckBox Name="HighEffort" Content="정밀 분석" IsChecked="True" Click="ModeChanged" ToolTip="높은 추론 강도 사용 · 큰 이미지는 문맥 여유가 있으면 확대본도 분석"/>
         <CheckBox Name="ReviewAll" Content="전체 코드 검토" Click="ModeChanged" ToolTip="불러온 소스를 구간별로 검토합니다."/>
        </WrapPanel>
       </StackPanel>
